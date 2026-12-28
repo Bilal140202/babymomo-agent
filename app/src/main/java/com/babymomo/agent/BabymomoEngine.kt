@@ -14,13 +14,17 @@ import com.babymomo.agent.llm.MediaPipeLlmEngine
 import com.babymomo.agent.llm.ModelDownloader
 import com.babymomo.agent.llm.ProviderConfig
 import com.babymomo.agent.service.VlmService
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object BabymomoEngine {
 
-    private val _logs = MutableSharedFlow<AgentLog>(replay = 50, extraBufferCapacity = 64)
-    val logs = _logs.asSharedFlow()
+    private val _logs = MutableStateFlow<List<AgentLog>>(emptyList())
+    val logs: StateFlow<List<AgentLog>> = _logs.asStateFlow()
+
+    @Volatile
+    var lastGoal: String? = null
 
     @Volatile
     private var initialized = false
@@ -46,7 +50,8 @@ object BabymomoEngine {
                 localEngines = listOf(llamaEngine, mediaPipeEngine),
                 providerSupplier = { buildProviderChain() },
                 localModelPathSupplier = { Prefs.localModelPath },
-                preferLocalSupplier = { Prefs.preferOfflineLocal }
+                preferLocalSupplier = { Prefs.preferOfflineLocal },
+                onStatusMessage = { msg -> emitLog(AgentLog(msg, AgentLog.LogType.WARNING)) }
             )
 
             skillMemory = SkillMemory(
@@ -64,7 +69,16 @@ object BabymomoEngine {
     }
 
     fun emitLog(log: AgentLog) {
-        _logs.tryEmit(log)
+        synchronized(_logs) {
+            val updated = (_logs.value + log).takeLast(200)
+            _logs.value = updated
+        }
+    }
+
+    fun clearLogs() {
+        synchronized(_logs) {
+            _logs.value = emptyList()
+        }
     }
 
     fun buildProviderChain(): List<ProviderConfig> {

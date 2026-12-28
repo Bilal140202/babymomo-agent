@@ -24,7 +24,8 @@ data class CloudCallResult(
     val content: String? = null,
     val statusCode: Int = 0,
     val error: String? = null,
-    val isRateLimit: Boolean = false
+    val isRateLimit: Boolean = false,
+    val retryAfterSeconds: Int? = null
 )
 
 class CloudLlmClient(
@@ -36,6 +37,7 @@ class CloudLlmClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    private val retryRegex = Regex("retry\\s+after\\s+(\\d+)\\s*s", RegexOption.IGNORE_CASE)
 
     suspend fun chat(
         provider: ProviderConfig,
@@ -91,11 +93,14 @@ class CloudLlmClient(
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     val isRate = resp.code == 429 || resp.code == 503 || resp.code == 402
+                    val headerRetry = resp.header("Retry-After")?.toIntOrNull()
+                    val bodyRetry = retryRegex.find(bodyStr)?.groupValues?.getOrNull(1)?.toIntOrNull()
                     return@withContext CloudCallResult(
                         ok = false,
                         statusCode = resp.code,
                         error = "HTTP ${resp.code}: ${bodyStr.take(200)}",
-                        isRateLimit = isRate
+                        isRateLimit = isRate,
+                        retryAfterSeconds = headerRetry ?: bodyRetry
                     )
                 }
 

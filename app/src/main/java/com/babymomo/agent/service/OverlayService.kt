@@ -121,7 +121,8 @@ class OverlayService : Service() {
 
     private fun observeLogs() {
         serviceScope.launch {
-            BabymomoEngine.logs.collect { log ->
+            BabymomoEngine.logs.collect { logs ->
+                val log = logs.lastOrNull() ?: return@collect
                 if (::statusText.isInitialized) {
                     statusText.text = "[${log.type.name}] ${log.message}"
                 }

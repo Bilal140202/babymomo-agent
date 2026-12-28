@@ -47,6 +47,21 @@ class IntentControlService(private val context: Context) {
         return true to "Opened $label"
     }
 
+    fun listInstalledAppNames(limit: Int = 60): List<String> {
+        return try {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                .map { it.loadLabel(pm).toString().trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+                .take(limit)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun openUrl(url: String): Pair<Boolean, String> {
         return try {
             val fixed = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"

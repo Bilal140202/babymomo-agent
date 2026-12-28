@@ -189,24 +189,38 @@ class MainActivity : AppCompatActivity() {
     private fun observeLogs() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                BabymomoEngine.logs.collect { log ->
-                    logAdapter.addLog(log)
-                    binding.tvEmptyLogs.visibility = View.GONE
-                    val count = logAdapter.itemCount
-                    if (count > 0) {
-                        binding.rvLogs.scrollToPosition(count - 1)
+                BabymomoEngine.logs.collect { logs ->
+                    logAdapter.setLogs(logs)
+                    binding.tvEmptyLogs.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+                    if (logs.isNotEmpty()) {
+                        binding.rvLogs.scrollToPosition(logs.size - 1)
                     }
                 }
             }
         }
     }
 
-    private fun submitGoal(goal: String) {
+    private fun submitGoal(rawGoal: String) {
         if (activeGoalJob?.isActive == true) {
             Toast.makeText(this, "A task is already running. Tap Stop first.", Toast.LENGTH_SHORT).show()
             return
         }
-        BabymomoEngine.emitLog(AgentLog("Goal: $goal", AgentLog.LogType.INFO))
+
+        val lower = rawGoal.trim().lowercase()
+        val goal = if (lower in setOf("try again", "retry", "again", "repeat")) {
+            val prev = BabymomoEngine.lastGoal
+            if (prev.isNullOrBlank()) {
+                Toast.makeText(this, "No previous goal to retry.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            BabymomoEngine.emitLog(AgentLog("Retrying previous goal: $prev", AgentLog.LogType.INFO))
+            prev
+        } else {
+            BabymomoEngine.lastGoal = rawGoal
+            BabymomoEngine.emitLog(AgentLog("Goal: $rawGoal", AgentLog.LogType.INFO))
+            rawGoal
+        }
+
         setRunningState(true)
 
         activeGoalJob = lifecycleScope.launch {

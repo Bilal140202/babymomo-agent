@@ -105,4 +105,30 @@ class HybridLlmRouterTest {
         val result = router.chat(listOf(ChatMessage("user", "hi")))
         assertTrue(result is LlmResult.Failure)
     }
+
+    @Test
+    fun `auto-waits and retries on HTTP 402 with Retry after Xs`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(402)
+                .setBody("""{"status":402,"error":{"code":"FREE_LIMIT","message":"Retry after 1s"}}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"choices":[{"message":{"content":"{\"action\":\"done\"}"}}]}""")
+        )
+
+        val baseUrl = server.url("/v1").toString()
+        val statuses = mutableListOf<String>()
+        val router = HybridLlmRouter(
+            providerSupplier = {
+                listOf(ProviderConfig("pollinations", "Pollinations", baseUrl, "", "openai", requiresKey = false))
+            },
+            onStatusMessage = { statuses.add(it) }
+        )
+
+        val result = router.chat(listOf(ChatMessage("user", "hi")))
+        assertTrue(result is LlmResult.Success)
+        assertEquals(1, statuses.size)
+        assertTrue(statuses[0].contains("waiting"))
+    }
 }
