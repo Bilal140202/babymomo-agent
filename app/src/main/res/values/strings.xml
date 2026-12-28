@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Babymomo</string>
+    <string name="accessibility_service_label">Babymomo Phone Control</string>
+    <string name="accessibility_service_description">Allows Babymomo to read on-screen elements, capture screenshots for Vision AI, and perform taps, swipes, and text input on your behalf.</string>
+</resources>

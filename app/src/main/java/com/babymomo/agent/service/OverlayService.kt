@@ -1,0 +1,485 @@
+package com.babymomo.agent.service
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.babymomo.agent.BabymomoApp
+import com.babymomo.agent.BabymomoEngine
+import com.babymomo.agent.data.AgentLog
+import com.babymomo.agent.data.Prefs
+import com.babymomo.agent.ui.MainActivity
+import com.babymomo.agent.voice.VoiceService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+class OverlayService : Service() {
+
+    companion object {
+        const val NOTIF_ID = 1002
+        const val ACTION_START = "com.babymomo.agent.overlay.START"
+        const val ACTION_STOP = "com.babymomo.agent.overlay.STOP"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            val intent = Intent(context, OverlayService::class.java).apply {
+                action = ACTION_START
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, OverlayService::class.java))
+        }
+    }
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var params: WindowManager.LayoutParams
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var bubbleView: TextView
+    private lateinit var panelView: LinearLayout
+    private lateinit var statusText: TextView
+    private lateinit var promptInput: EditText
+    private lateinit var runButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var voiceButton: Button
+    private lateinit var confirmContainer: LinearLayout
+    private lateinit var confirmReasonText: TextView
+
+    private var voiceService: VoiceService? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var activeTaskJob: Job? = null
+    private var pendingConfirm: CompletableDeferred<Boolean>? = null
+    private var isExpanded = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+        BabymomoEngine.init(this)
+
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+
+        isRunning = true
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        voiceService = VoiceService(this)
+
+        startForeground(NOTIF_ID, buildNotification("Floating assistant active"))
+        setupOverlayViews()
+        observeLogs()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun observeLogs() {
+        serviceScope.launch {
+            BabymomoEngine.logs.collect { log ->
+                if (::statusText.isInitialized) {
+                    statusText.text = "[${log.type.name}] ${log.message}"
+                }
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupOverlayViews() {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(180)
+        }
+
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // Collapsed floating bubble
+        bubbleView = TextView(this).apply {
+            text = "M"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#6750A4"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(6).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var touchStartX = 0f
+        var touchStartY = 0f
+        var moved = false
+
+        bubbleView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    touchStartX = event.rawX
+                    touchStartY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchStartX).toInt()
+                    val dy = (event.rawY - touchStartY).toInt()
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        moved = true
+                    }
+                    if (moved) {
+                        params.x = initialX + dx
+                        params.y = initialY + dy
+                        updateWindowLayoutSafe()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        setExpanded(true)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        // Expanded floating panel
+        panelView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#F7F2FA"))
+                setStroke(dp(1), Color.parseColor("#CAC4D0"))
+            }
+            elevation = dp(8).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(300), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = TextView(this).apply {
+            text = "Babymomo"
+            setTextColor(Color.parseColor("#1D1B20"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val collapseBtn = Button(this).apply {
+            text = "—"
+            setOnClickListener { setExpanded(false) }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
+        }
+        val closeBtn = Button(this).apply {
+            text = "✕"
+            setOnClickListener { stopSelf() }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
+        }
+        headerRow.addView(titleView)
+        headerRow.addView(collapseBtn)
+        headerRow.addView(closeBtn)
+
+        statusText = TextView(this).apply {
+            text = "Ready"
+            setTextColor(Color.parseColor("#49454F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 3
+            setPadding(0, dp(6), 0, dp(6))
+        }
+
+        promptInput = EditText(this).apply {
+            hint = "Ask Babymomo..."
+            setTextColor(Color.parseColor("#1D1B20"))
+            setHintTextColor(Color.parseColor("#79747E"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            maxLines = 3
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.WHITE)
+                setStroke(dp(1), Color.parseColor("#79747E"))
+            }
+        }
+
+        // Inline SafetyGate confirmation row
+        confirmContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#FFF3E0"))
+            }
+        }
+        confirmReasonText = TextView(this).apply {
+            setTextColor(Color.parseColor("#E65100"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+        val confirmBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val approveBtn = Button(this).apply {
+            text = "Allow"
+            setOnClickListener {
+                confirmContainer.visibility = View.GONE
+                pendingConfirm?.complete(true)
+                pendingConfirm = null
+            }
+        }
+        val denyBtn = Button(this).apply {
+            text = "Deny"
+            setOnClickListener {
+                confirmContainer.visibility = View.GONE
+                pendingConfirm?.complete(false)
+                pendingConfirm = null
+            }
+        }
+        confirmBtnRow.addView(approveBtn)
+        confirmBtnRow.addView(denyBtn)
+        confirmContainer.addView(confirmReasonText)
+        confirmContainer.addView(confirmBtnRow)
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        runButton = Button(this).apply {
+            text = "Run"
+            setOnClickListener {
+                val goal = promptInput.text.toString().trim()
+                if (goal.isNotEmpty()) {
+                    promptInput.setText("")
+                    executeGoal(goal)
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        voiceButton = Button(this).apply {
+            text = "Mic"
+            setOnClickListener { triggerVoiceInput() }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        stopButton = Button(this).apply {
+            text = "Stop"
+            isEnabled = false
+            setOnClickListener { cancelActiveTask() }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        buttonRow.addView(runButton)
+        buttonRow.addView(voiceButton)
+        buttonRow.addView(stopButton)
+
+        panelView.addView(headerRow)
+        panelView.addView(statusText)
+        panelView.addView(promptInput)
+        panelView.addView(confirmContainer)
+        panelView.addView(buttonRow)
+
+        rootContainer.addView(bubbleView)
+        rootContainer.addView(panelView)
+
+        windowManager.addView(rootContainer, params)
+    }
+
+    private fun setExpanded(expand: Boolean) {
+        isExpanded = expand
+        bubbleView.visibility = if (expand) View.GONE else View.VISIBLE
+        panelView.visibility = if (expand) View.VISIBLE else View.GONE
+        params.flags = if (expand) {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        updateWindowLayoutSafe()
+    }
+
+    private fun triggerVoiceInput() {
+        val hasAudio = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasAudio) {
+            statusText.text = "Grant Microphone permission in Babymomo app first."
+            return
+        }
+        statusText.text = "Listening..."
+        voiceService?.startListening(
+            onResult = { text ->
+                promptInput.setText(text)
+                executeGoal(text)
+            },
+            onError = { err ->
+                statusText.text = err
+            },
+            onPartial = { partial ->
+                statusText.text = "Heard: $partial"
+            }
+        )
+    }
+
+    private fun executeGoal(goal: String) {
+        activeTaskJob?.cancel()
+        runButton.isEnabled = false
+        stopButton.isEnabled = true
+        statusText.text = "Running: $goal"
+        BabymomoEngine.emitLog(AgentLog("Overlay goal: $goal", AgentLog.LogType.INFO))
+
+        activeTaskJob = serviceScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    BabymomoEngine.taskRouter.executeGoal(
+                        goal = goal,
+                        onLog = { log -> BabymomoEngine.emitLog(log) },
+                        onConfirmRequired = { reason -> requestInlineConfirmation(reason) }
+                    )
+                }
+                statusText.text = result
+                voiceService?.speak(result)
+            } catch (e: Exception) {
+                statusText.text = "Error: ${e.message ?: "Failed"}"
+            } finally {
+                runButton.isEnabled = true
+                stopButton.isEnabled = false
+                confirmContainer.visibility = View.GONE
+                pendingConfirm?.cancel()
+                pendingConfirm = null
+            }
+        }
+    }
+
+    private suspend fun requestInlineConfirmation(reason: String): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        pendingConfirm = deferred
+        withContext(Dispatchers.Main.immediate) {
+            if (!isExpanded) setExpanded(true)
+            confirmReasonText.text = reason
+            confirmContainer.visibility = View.VISIBLE
+        }
+        return try {
+            deferred.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun cancelActiveTask() {
+        BabymomoEngine.taskRouter.cancelCurrent()
+        activeTaskJob?.cancel()
+        pendingConfirm?.complete(false)
+        pendingConfirm = null
+        confirmContainer.visibility = View.GONE
+        runButton.isEnabled = true
+        stopButton.isEnabled = false
+        statusText.text = "Stopped by user."
+        BabymomoEngine.emitLog(AgentLog("Overlay task stopped by user.", AgentLog.LogType.WARNING))
+    }
+
+    private fun updateWindowLayoutSafe() {
+        try {
+            if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
+                windowManager.updateViewLayout(rootContainer, params)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildNotification(status: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, BabymomoApp.CHANNEL_AGENT)
+            .setContentTitle("Babymomo Overlay")
+            .setContentText(status)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
+    override fun onDestroy() {
+        isRunning = false
+        pendingConfirm?.cancel()
+        activeTaskJob?.cancel()
+        serviceScope.cancel()
+        voiceService?.destroy()
+        voiceService = null
+        try {
+            if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
+                windowManager.removeViewImmediate(rootContainer)
+            }
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+}
