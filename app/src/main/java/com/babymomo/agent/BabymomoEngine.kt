@@ -61,7 +61,7 @@ object BabymomoEngine {
 
             val executor = ActionExecutor(appCtx)
             val vlmService = VlmService(llmRouter)
-            val agentLoop = AgentLoop(llmRouter, executor, vlmService, skillMemory)
+            val agentLoop = AgentLoop(appCtx, llmRouter, executor, vlmService, skillMemory)
             taskRouter = TaskRouter(appCtx, llmRouter, executor, agentLoop, skillMemory)
             modelDownloader = ModelDownloader(appCtx)
             initialized = true

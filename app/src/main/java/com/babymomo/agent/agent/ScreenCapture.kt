@@ -22,17 +22,21 @@ data class UiElement(
     fun summaryLine(): String {
         val label = when {
             text.isNotBlank() -> "\"$text\""
-            contentDesc.isNotBlank() -> "desc:\"$contentDesc\""
+            contentDesc.isNotBlank() -> "d:\"$contentDesc\""
             resourceId.isNotBlank() -> "id:${resourceId.substringAfterLast('/')}"
             else -> className.substringAfterLast('.')
         }
         val flags = buildList {
             if (clickable) add("tap")
-            if (editable) add("input")
-            if (scrollable) add("scroll")
-            if (checked != null) add(if (checked) "checked" else "unchecked")
+            if (editable) add("in")
+            if (scrollable) add("scr")
+            if (checked != null) add(if (checked) "on" else "off")
         }.joinToString(",")
-        return "[$index] $label (${centerX()},${centerY()}) [$flags]"
+        return if (flags.isNotEmpty()) {
+            "[$index]$label(${centerX()},${centerY()})[$flags]"
+        } else {
+            "[$index]$label(${centerX()},${centerY()})"
+        }
     }
 }
 
@@ -44,9 +48,11 @@ data class ScreenSnapshot(
 ) {
     fun isSparse(): Boolean = elements.size < 3
 
-    fun toPromptText(maxElements: Int = 80): String {
+    fun signature(): String = "$packageName:${elements.size}:${elements.take(6).joinToString("|") { it.text.ifBlank { it.contentDesc } }}"
+
+    fun toPromptText(maxElements: Int = 50): String {
         val sb = StringBuilder()
-        sb.appendLine("App: $packageName | Screen: ${width}x${height} | Elements: ${elements.size}")
+        sb.appendLine("App:$packageName ${width}x${height} (${elements.size} els)")
         elements.take(maxElements).forEach { sb.appendLine(it.summaryLine()) }
         return sb.toString()
     }
@@ -56,8 +62,20 @@ object ScreenCapture {
 
     fun capture(service: AgentAccessibilityService): ScreenSnapshot {
         val (w, h) = service.getScreenMetrics()
-        val root = service.rootInActiveWindow
-            ?: return ScreenSnapshot("unknown", w, h, emptyList())
+        // Pick active window, skipping Babymomo's own floating overlay if it took focus
+        var root = service.rootInActiveWindow
+        if (root?.packageName?.toString() == "com.babymomo.agent") {
+            val alt = service.windows
+                ?.sortedByDescending { it.layer }
+                ?.firstOrNull {
+                    val r = it.root
+                    r != null && r.packageName?.toString() != "com.babymomo.agent" && r.packageName?.toString() != "com.android.systemui"
+                }
+                ?.root
+            if (alt != null) root = alt
+        }
+
+        if (root == null) return ScreenSnapshot("unknown", w, h, emptyList())
 
         val pkg = root.packageName?.toString() ?: "unknown"
         val elements = mutableListOf<UiElement>()
@@ -71,7 +89,7 @@ object ScreenCapture {
         screenW: Int,
         screenH: Int
     ) {
-        if (!node.isVisibleToUser) return
+        if (!node.isVisibleToUser || out.size >= 70) return
 
         val rect = Rect()
         node.getBoundsInScreen(rect)
@@ -88,8 +106,8 @@ object ScreenCapture {
             out.add(
                 UiElement(
                     index = out.size,
-                    text = text.take(80),
-                    contentDesc = desc.take(80),
+                    text = text.take(60),
+                    contentDesc = desc.take(60),
                     className = cls,
                     resourceId = resId,
                     bounds = rect,

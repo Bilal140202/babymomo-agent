@@ -74,7 +74,9 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: LinearLayout
-    private lateinit var bubbleView: TextView
+    private lateinit var bubbleView: LinearLayout
+    private lateinit var bubbleStatusText: TextView
+    private lateinit var bubbleStopBtn: TextView
     private lateinit var panelView: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var promptInput: EditText
@@ -126,6 +128,12 @@ class OverlayService : Service() {
                 if (::statusText.isInitialized) {
                     statusText.text = "[${log.type.name}] ${log.message}"
                 }
+                if (::bubbleStatusText.isInitialized) {
+                    val shortMsg = log.message.replace("\n", " ").take(28)
+                    bubbleStatusText.text = shortMsg
+                    val isDoneOrErr = log.type == AgentLog.LogType.SUCCESS || log.type == AgentLog.LogType.ERROR
+                    bubbleStopBtn.visibility = if (isDoneOrErr) View.GONE else View.VISIBLE
+                }
             }
         }
     }
@@ -142,28 +150,62 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(180)
+            x = dp(12)
+            y = dp(120)
         }
 
         rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Collapsed floating bubble
-        bubbleView = TextView(this).apply {
-            text = "M"
+        // Collapsed floating Momo pill: [Mascot Icon] [Live Status] [Stop]
+        bubbleView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.parseColor("#F3EDF7"))
+                setStroke(dp(2), Color.parseColor("#6750A4"))
+            }
+            elevation = dp(8).toFloat()
+        }
+
+        val mascotIcon = android.widget.ImageView(this).apply {
+            setImageResource(com.babymomo.agent.R.mipmap.ic_launcher_round)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        }
+
+        bubbleStatusText = TextView(this).apply {
+            text = "Babymomo Ready"
+            setTextColor(Color.parseColor("#1D1B20"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(8), 0, dp(6), 0)
+            maxLines = 1
+        }
+
+        bubbleStopBtn = TextView(this).apply {
+            text = "■"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
+            visibility = View.GONE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#6750A4"))
-                setStroke(dp(2), Color.WHITE)
+                setColor(Color.parseColor("#B3261E"))
             }
-            elevation = dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            setOnClickListener {
+                BabymomoEngine.taskRouter.cancelCurrent()
+                activeTaskJob?.cancel()
+                BabymomoEngine.emitLog(AgentLog("Stopped from overlay.", AgentLog.LogType.WARNING))
+                visibility = View.GONE
+            }
         }
+
+        bubbleView.addView(mascotIcon)
+        bubbleView.addView(bubbleStatusText)
+        bubbleView.addView(bubbleStopBtn)
 
         var initialX = 0
         var initialY = 0

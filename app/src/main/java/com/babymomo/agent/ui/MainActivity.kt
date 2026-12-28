@@ -61,6 +61,19 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) && ::logAdapter.isInitialized) {
+                val count = logAdapter.itemCount
+                if (count > 0) binding.rvLogs.post { binding.rvLogs.scrollToPosition(count - 1) }
+            }
+            insets
+        }
+
         voiceService = VoiceService(this)
         setupRecyclerView()
         setupListeners()
@@ -222,6 +235,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         setRunningState(true)
+        if (Settings.canDrawOverlays(this) && !OverlayService.isRunning) {
+            OverlayService.start(this)
+        }
+        com.babymomo.agent.service.AgentForegroundService.updateStatus(
+            context = this,
+            title = "Babymomo Running",
+            status = "Starting: $goal",
+            step = 0,
+            maxSteps = Prefs.maxSteps
+        )
 
         activeGoalJob = lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -232,6 +255,13 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             setRunningState(false)
+            com.babymomo.agent.service.AgentForegroundService.updateStatus(
+                context = this@MainActivity,
+                title = "Babymomo",
+                status = result.take(120),
+                step = 0,
+                maxSteps = 0
+            )
             if (Prefs.ttsEnabled && result.isNotBlank()) {
                 voiceService.speak(result)
             }

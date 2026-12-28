@@ -187,30 +187,34 @@ class LocalModelsActivity : AppCompatActivity() {
         }
         isDownloading = true
         binding.cardDownloadProgress.visibility = View.VISIBLE
-        binding.tvDownloadStatus.text = "Downloading ${model.filename}..."
+        binding.tvDownloadStatus.text = "Starting background download: ${model.filename}..."
         binding.progressDownload.isIndeterminate = true
+        com.babymomo.agent.service.ModelDownloadService.startDownload(this, model.url, model.filename)
 
         lifecycleScope.launch {
-            val res = BabymomoEngine.modelDownloader.download(model.url, model.filename) { pct, dlMb, totalMb ->
-                runOnUiThread {
-                    if (pct >= 0) {
+            BabymomoEngine.modelDownloader.state.collect { st ->
+                if (st == null) return@collect
+                if (st.active) {
+                    isDownloading = true
+                    binding.cardDownloadProgress.visibility = View.VISIBLE
+                    if (st.percent >= 0) {
                         binding.progressDownload.isIndeterminate = false
-                        binding.progressDownload.progress = pct
-                        binding.tvDownloadStatus.text = "Downloading ${model.filename}: $pct% ($dlMb / $totalMb MB)"
+                        binding.progressDownload.progress = st.percent
+                        binding.tvDownloadStatus.text = "Downloading ${st.filename}: ${st.percent}% (${st.downloadedMb} / ${st.totalMb} MB)"
                     } else {
                         binding.progressDownload.isIndeterminate = true
-                        binding.tvDownloadStatus.text = "Downloading ${model.filename}: $dlMb MB"
+                        binding.tvDownloadStatus.text = "Downloading ${st.filename}: ${st.downloadedMb} MB"
+                    }
+                } else {
+                    isDownloading = false
+                    binding.cardDownloadProgress.visibility = View.GONE
+                    if (st.done) {
+                        Toast.makeText(this@LocalModelsActivity, "Downloaded & activated ${st.filename}", Toast.LENGTH_LONG).show()
+                        refreshUi()
+                    } else if (st.error != null) {
+                        Toast.makeText(this@LocalModelsActivity, "Download paused/failed: ${st.error}", Toast.LENGTH_LONG).show()
                     }
                 }
-            }
-            isDownloading = false
-            binding.cardDownloadProgress.visibility = View.GONE
-            res.onSuccess { file ->
-                Prefs.localModelPath = file.absolutePath
-                Toast.makeText(this@LocalModelsActivity, "Downloaded & activated ${file.name}", Toast.LENGTH_LONG).show()
-                refreshUi()
-            }.onFailure { err ->
-                Toast.makeText(this@LocalModelsActivity, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }
     }

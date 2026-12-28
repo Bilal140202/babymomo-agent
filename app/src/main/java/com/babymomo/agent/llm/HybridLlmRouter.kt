@@ -19,6 +19,9 @@ class HybridLlmRouter(
     var lastUsedProvider: String = "None"
         private set
 
+    fun hasVisionProvider(): Boolean =
+        providerSupplier().any { it.isConfigured() && it.supportsVision }
+
     suspend fun chat(
         messages: List<ChatMessage>,
         requireVision: Boolean = false

@@ -31,7 +31,21 @@ class SkillMemory(
         val norm = normalize(goal)
         if (norm.isBlank()) return null
         val skills = listSkills()
-        return skills.firstOrNull { it.goalNormalized == norm }
+        skills.firstOrNull { it.goalNormalized == norm }?.let { return it }
+
+        // Fuzzy Jaccard token similarity (>= 0.80) for slightly rephrased goals
+        val targetTokens = norm.split(' ').filter { it.length > 1 }.toSet()
+        if (targetTokens.size < 2) return null
+
+        return skills.maxByOrNull { s ->
+            val cand = s.goalNormalized.split(' ').filter { it.length > 1 }.toSet()
+            if (cand.isEmpty()) 0.0
+            else targetTokens.intersect(cand).size.toDouble() / targetTokens.union(cand).size.toDouble()
+        }?.takeIf { s ->
+            val cand = s.goalNormalized.split(' ').filter { it.length > 1 }.toSet()
+            val score = targetTokens.intersect(cand).size.toDouble() / targetTokens.union(cand).size.toDouble()
+            score >= 0.80
+        }
     }
 
     fun recordSuccess(goal: String, steps: List<AgentStepAction>) {
