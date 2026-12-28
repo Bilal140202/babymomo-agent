@@ -126,18 +126,45 @@ class TaskRouter(
             return runRoutedAction(direct, onLog, onConfirmRequired)
         }
 
-        // Layer 1b: Pre-launch app if user explicitly named "... using <App>" (saves 1 LLM call!)
+        // Layer 1b: Recorded Macro / SkillMemory replay (0 LLM calls!)
+        val learned = skillMemory.findMatch(goal)
+        if (learned != null && AgentAccessibilityService.isRunning()) {
+            onLog(AgentLog("Replaying macro '${learned.goalNormalized}' (${learned.steps.size} steps)...", AgentLog.LogType.INFO))
+            var allOk = true
+            for (step in learned.steps) {
+                val gate = SafetyGate.evaluate(step, Prefs.autopilotMode)
+                if (gate.requiresConfirmation && !onConfirmRequired(gate.reason)) {
+                    return "Cancelled by user."
+                }
+                val snap = AgentAccessibilityService.instance?.let { ScreenCapture.capture(it) }
+                val out = executor.execute(step, snap)
+                onLog(AgentLog("Macro step ${step.action} -> ${out.message}", AgentLog.LogType.ACTION))
+                if (!out.ok) {
+                    allOk = false
+                    break
+                }
+                delay(550)
+            }
+            if (allOk) {
+                onLog(AgentLog("Macro replay succeeded!", AgentLog.LogType.SUCCESS))
+                return "Completed via recorded macro."
+            }
+            onLog(AgentLog("Macro diverged, falling back to live AI AgentLoop", AgentLog.LogType.WARNING))
+            return agentLoop.run(goal, onLog, onConfirmRequired)
+        }
+
+        // Layer 1c: Pre-launch app if user explicitly named "... using <App>" (saves 1 LLM call!)
         val preApp = extractPreLaunchApp(goal)
         if (preApp != null) {
             val (opened, openMsg) = intentControl.openApp(preApp)
             if (opened) {
                 onLog(AgentLog("$openMsg (instant pre-launch)", AgentLog.LogType.ACTION))
-                delay(1200)
+                delay(1000)
                 return agentLoop.run(goal, onLog, onConfirmRequired)
             }
         }
 
-        // Layer 1c: LLM Fast-Path JSON Router (with installed apps context)
+        // Layer 1d: LLM Fast-Path JSON Router (with installed apps context)
         onLog(AgentLog("Routing request...", AgentLog.LogType.THINKING))
         val routeRes = llmRouter.chat(
             listOf(
@@ -158,33 +185,7 @@ class TaskRouter(
             return "AI failed: ${routeRes.summary()}"
         }
 
-        // Layer 2: SkillMemory replay if a learned multi-step sequence exists
-        val learned = skillMemory.findMatch(goal)
-        if (learned != null && AgentAccessibilityService.isRunning()) {
-            onLog(AgentLog("Replaying learned skill (${learned.steps.size} steps)...", AgentLog.LogType.INFO))
-            var allOk = true
-            for (step in learned.steps) {
-                val gate = SafetyGate.evaluate(step, Prefs.autopilotMode)
-                if (gate.requiresConfirmation && !onConfirmRequired(gate.reason)) {
-                    return "Cancelled by user."
-                }
-                val snap = AgentAccessibilityService.instance?.let { ScreenCapture.capture(it) }
-                val out = executor.execute(step, snap)
-                onLog(AgentLog("Skill step ${step.action} -> ${out.message}", AgentLog.LogType.ACTION))
-                if (!out.ok) {
-                    allOk = false
-                    break
-                }
-                delay(600)
-            }
-            if (allOk) {
-                onLog(AgentLog("Skill replay succeeded!", AgentLog.LogType.SUCCESS))
-                return "Completed via learned skill."
-            }
-            onLog(AgentLog("Skill replay diverged, falling back to live AgentLoop", AgentLog.LogType.WARNING))
-        }
-
-        // Layer 3: Full Accessibility + VLM Multi-step AgentLoop
+        // Layer 2: Full Accessibility + VLM Multi-step AgentLoop
         return agentLoop.run(goal, onLog, onConfirmRequired)
     }
 

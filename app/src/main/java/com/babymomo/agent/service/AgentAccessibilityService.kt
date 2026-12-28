@@ -35,7 +35,10 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Screen state is read on-demand via rootInActiveWindow
+        if (com.babymomo.agent.agent.MacroRecorder.isRecording.value) {
+            val (w, h) = getScreenMetrics()
+            com.babymomo.agent.agent.MacroRecorder.onAccessibilityEvent(event, w, h)
+        }
     }
 
     override fun onInterrupt() {

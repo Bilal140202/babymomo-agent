@@ -124,6 +124,7 @@ class OverlayService : Service() {
     private fun observeLogs() {
         serviceScope.launch {
             BabymomoEngine.logs.collect { logs ->
+                if (com.babymomo.agent.agent.MacroRecorder.isRecording.value) return@collect
                 val log = logs.lastOrNull() ?: return@collect
                 if (::statusText.isInitialized) {
                     statusText.text = "[${log.type.name}] ${log.message}"
@@ -133,6 +134,23 @@ class OverlayService : Service() {
                     bubbleStatusText.text = shortMsg
                     val isDoneOrErr = log.type == AgentLog.LogType.SUCCESS || log.type == AgentLog.LogType.ERROR
                     bubbleStopBtn.visibility = if (isDoneOrErr) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        serviceScope.launch {
+            com.babymomo.agent.agent.MacroRecorder.isRecording.collect { rec ->
+                if (::bubbleStatusText.isInitialized && rec) {
+                    val count = com.babymomo.agent.agent.MacroRecorder.steps.value.size
+                    bubbleStatusText.text = "● Rec ($count steps)"
+                    bubbleStopBtn.visibility = View.VISIBLE
+                }
+            }
+        }
+        serviceScope.launch {
+            com.babymomo.agent.agent.MacroRecorder.steps.collect { steps ->
+                if (::bubbleStatusText.isInitialized && com.babymomo.agent.agent.MacroRecorder.isRecording.value) {
+                    bubbleStatusText.text = "● Rec (${steps.size} steps)"
+                    bubbleStopBtn.visibility = View.VISIBLE
                 }
             }
         }
@@ -196,10 +214,27 @@ class OverlayService : Service() {
             }
             layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             setOnClickListener {
-                BabymomoEngine.taskRouter.cancelCurrent()
-                activeTaskJob?.cancel()
-                BabymomoEngine.emitLog(AgentLog("Stopped from overlay.", AgentLog.LogType.WARNING))
-                visibility = View.GONE
+                if (com.babymomo.agent.agent.MacroRecorder.isRecording.value) {
+                    val saved = com.babymomo.agent.agent.MacroRecorder.stopAndSave(BabymomoEngine.skillMemory)
+                    val msg = if (saved != null) {
+                        "Saved ${saved.goalNormalized} (${saved.steps.size} steps)"
+                    } else {
+                        "Recording stopped (no steps captured)."
+                    }
+                    BabymomoEngine.emitLog(AgentLog(msg, AgentLog.LogType.SUCCESS))
+                    bubbleStatusText.text = if (saved != null) "Saved!" else "Ready"
+                    android.widget.Toast.makeText(this@OverlayService, msg, android.widget.Toast.LENGTH_LONG).show()
+                    visibility = View.GONE
+                    val openApp = Intent(this@OverlayService, com.babymomo.agent.ui.AutomationsActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(openApp)
+                } else {
+                    BabymomoEngine.taskRouter.cancelCurrent()
+                    activeTaskJob?.cancel()
+                    BabymomoEngine.emitLog(AgentLog("Stopped from overlay.", AgentLog.LogType.WARNING))
+                    visibility = View.GONE
+                }
             }
         }
 

@@ -87,6 +87,18 @@ class MainActivity : AppCompatActivity() {
         if (!Prefs.onboardingComplete) {
             startActivity(Intent(this, OnboardingActivity::class.java))
         }
+
+        intent?.getStringExtra("run_goal")?.takeIf { it.isNotBlank() }?.let { g ->
+            submitGoal(g)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("run_goal")?.takeIf { it.isNotBlank() }?.let { g ->
+            submitGoal(g)
+        }
     }
 
     override fun onResume() {
@@ -121,6 +133,19 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnAutomations.setOnClickListener {
             startActivity(Intent(this, AutomationsActivity::class.java))
+        }
+        binding.btnRecord.setOnClickListener {
+            if (!AgentAccessibilityService.isRunning()) {
+                Toast.makeText(this, "Enable Babymomo Accessibility Service first.", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                return@setOnClickListener
+            }
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Grant Overlay permission so Momo can watch & stop recording.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                return@setOnClickListener
+            }
+            com.babymomo.agent.agent.MacroRecorder.startRecording(this)
         }
         binding.btnOverlay.setOnClickListener {
             toggleOverlay()

@@ -36,10 +36,67 @@ class AutomationsActivity : AppCompatActivity() {
         renderRules()
     }
 
+    override fun onResume() {
+        super.onResume()
+        renderRules()
+    }
+
     private fun renderRules() {
+        com.babymomo.agent.BabymomoEngine.init(this)
+        val macros = com.babymomo.agent.BabymomoEngine.skillMemory.listSkills()
         val rules = AutomationScheduler.loadRules()
         binding.llAutomations.removeAllViews()
-        binding.tvEmptyAutomations.visibility = if (rules.isEmpty()) View.VISIBLE else View.GONE
+        binding.tvEmptyAutomations.visibility = if (rules.isEmpty() && macros.isEmpty()) View.VISIBLE else View.GONE
+
+        if (macros.isNotEmpty()) {
+            val header = TextView(this).apply {
+                text = "Recorded Macros (1-Tap Replay)"
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(4, 8, 4, 12)
+            }
+            binding.llAutomations.addView(header)
+
+            for (macro in macros) {
+                val card = MaterialCardView(this).apply {
+                    radius = 32f
+                    strokeWidth = 2
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = 16 }
+                }
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(32, 24, 32, 24)
+                }
+                val tvName = TextView(this).apply {
+                    text = macro.goalNormalized
+                    textSize = 15f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                }
+                val tvSteps = TextView(this).apply {
+                    text = "${macro.steps.size} steps • Ran ${macro.successCount}x"
+                    textSize = 12f
+                }
+                val btnRun = MaterialButton(this).apply {
+                    text = "▶ Run Macro"
+                    setOnClickListener {
+                        val intent = android.content.Intent(this@AutomationsActivity, MainActivity::class.java).apply {
+                            putExtra("run_goal", macro.goalNormalized)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        startActivity(intent)
+                        finish()
+                    }
+                }
+                box.addView(tvName)
+                box.addView(tvSteps)
+                box.addView(btnRun)
+                card.addView(box)
+                binding.llAutomations.addView(card)
+            }
+        }
 
         for (rule in rules) {
             val card = MaterialCardView(this).apply {
