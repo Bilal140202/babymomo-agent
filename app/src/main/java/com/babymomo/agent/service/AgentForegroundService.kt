@@ -63,7 +63,7 @@ class AgentForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_TASK) {
-            BabymomoEngine.taskRouter.cancelCurrent()
+            BabymomoEngine.requestCancel()
             BabymomoEngine.emitLog(AgentLog("Task stopped from notification.", AgentLog.LogType.WARNING))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

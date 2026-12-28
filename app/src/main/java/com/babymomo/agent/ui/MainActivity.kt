@@ -186,8 +186,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnStop.setOnClickListener {
-            BabymomoEngine.taskRouter.cancelCurrent()
+            BabymomoEngine.requestCancel()
             activeGoalJob?.cancel()
+            com.babymomo.agent.service.AgentForegroundService.stop(this)
             setRunningState(false)
             BabymomoEngine.emitLog(AgentLog("Task stopped by user.", AgentLog.LogType.WARNING))
         }
@@ -227,11 +228,24 @@ class MainActivity : AppCompatActivity() {
     private fun observeLogs() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                BabymomoEngine.logs.collect { logs ->
-                    logAdapter.setLogs(logs)
-                    binding.tvEmptyLogs.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
-                    if (logs.isNotEmpty()) {
-                        binding.rvLogs.scrollToPosition(logs.size - 1)
+                launch {
+                    BabymomoEngine.logs.collect { logs ->
+                        logAdapter.setLogs(logs)
+                        binding.tvEmptyLogs.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+                        if (logs.isNotEmpty()) {
+                            binding.rvLogs.scrollToPosition(logs.size - 1)
+                        }
+                    }
+                }
+                launch {
+                    BabymomoEngine.cancelEvents.collect {
+                        activeGoalJob?.cancel()
+                        setRunningState(false)
+                    }
+                }
+                launch {
+                    BabymomoEngine.isRunning.collect { running ->
+                        setRunningState(running)
                     }
                 }
             }
@@ -259,6 +273,7 @@ class MainActivity : AppCompatActivity() {
             rawGoal
         }
 
+        BabymomoEngine.setRunning(true)
         setRunningState(true)
         if (Settings.canDrawOverlays(this) && !OverlayService.isRunning) {
             OverlayService.start(this)
@@ -272,25 +287,29 @@ class MainActivity : AppCompatActivity() {
         )
 
         activeGoalJob = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                BabymomoEngine.taskRouter.executeGoal(
-                    goal = goal,
-                    onLog = { log -> BabymomoEngine.emitLog(log) },
-                    onConfirmRequired = { reason -> showSafetyConfirmDialog(reason) }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    BabymomoEngine.taskRouter.executeGoal(
+                        goal = goal,
+                        onLog = { log -> BabymomoEngine.emitLog(log) },
+                        onConfirmRequired = { reason -> showSafetyConfirmDialog(reason) }
+                    )
+                }
+                com.babymomo.agent.service.AgentForegroundService.updateStatus(
+                    context = this@MainActivity,
+                    title = "Babymomo",
+                    status = result.take(120),
+                    step = 0,
+                    maxSteps = 0
                 )
+                if (Prefs.ttsEnabled && result.isNotBlank()) {
+                    voiceService.speak(result)
+                }
+                refreshStatusBadges()
+            } finally {
+                BabymomoEngine.setRunning(false)
+                setRunningState(false)
             }
-            setRunningState(false)
-            com.babymomo.agent.service.AgentForegroundService.updateStatus(
-                context = this@MainActivity,
-                title = "Babymomo",
-                status = result.take(120),
-                step = 0,
-                maxSteps = 0
-            )
-            if (Prefs.ttsEnabled && result.isNotBlank()) {
-                voiceService.speak(result)
-            }
-            refreshStatusBadges()
         }
     }
 

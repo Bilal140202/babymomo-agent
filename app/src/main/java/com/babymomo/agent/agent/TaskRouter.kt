@@ -143,7 +143,7 @@ class TaskRouter(
                     allOk = false
                     break
                 }
-                delay(550)
+                delay(if (step.action == "open_app") 1200 else 550)
             }
             if (allOk) {
                 onLog(AgentLog("Macro replay succeeded!", AgentLog.LogType.SUCCESS))

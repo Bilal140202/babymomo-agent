@@ -23,6 +23,31 @@ object MacroRecorder {
     private var lastPackage: String = ""
     private var lastEventMs: Long = 0L
     private var lastTypedText: String = ""
+    private var inTargetApp: Boolean = false
+
+    private val ignoredPackages = setOf(
+        "com.babymomo.agent",
+        "com.android.systemui",
+        "com.google.android.googlequicksearchbox",
+        "com.google.android.apps.nexuslauncher",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.oneplus.launcher",
+        "com.oppo.launcher",
+        "com.android.permissioncontroller",
+        "com.google.android.inputmethod.latin"
+    )
+
+    internal fun isIgnoredPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return pkg.isBlank() ||
+            lower in ignoredPackages ||
+            lower.contains("launcher") ||
+            lower.contains("inputmethod") ||
+            lower.contains("keyboard")
+    }
 
     fun startRecording(context: Context): Boolean {
         val a11y = AgentAccessibilityService.instance ?: return false
@@ -30,13 +55,14 @@ object MacroRecorder {
         lastPackage = ""
         lastEventMs = 0L
         lastTypedText = ""
+        inTargetApp = false
         _isRecording.value = true
 
         if (Settings.canDrawOverlays(context) && !OverlayService.isRunning) {
             OverlayService.start(context)
         }
         BabymomoEngine.emitLog(
-            AgentLog("Recording started — perform your actions on the phone, then tap Stop on Momo.", AgentLog.LogType.INFO)
+            AgentLog("Recording started — open an app and perform your actions, then tap Stop on Momo.", AgentLog.LogType.INFO)
         )
         a11y.pressHome()
         return true
@@ -45,12 +71,18 @@ object MacroRecorder {
     fun onAccessibilityEvent(event: AccessibilityEvent?, screenW: Int, screenH: Int) {
         if (!_isRecording.value || event == null) return
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg.isBlank() || pkg == "com.babymomo.agent" || pkg == "com.android.systemui") return
+        if (isIgnoredPackage(pkg)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg.contains("launcher", ignoreCase = true)) {
+                inTargetApp = false
+            }
+            return
+        }
 
         val now = System.currentTimeMillis()
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (pkg != lastPackage && !pkg.contains("launcher", ignoreCase = true)) {
+                inTargetApp = true
+                if (pkg != lastPackage) {
                     lastPackage = pkg
                     appendStep(
                         AgentStepAction(
@@ -63,6 +95,7 @@ object MacroRecorder {
             }
 
             AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                if (!inTargetApp) return
                 if (now - lastEventMs < 250L) return
                 lastEventMs = now
 
@@ -100,10 +133,10 @@ object MacroRecorder {
             }
 
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                if (!inTargetApp) return
                 val typed = event.text?.firstOrNull()?.toString().orEmpty()
                 if (typed.isNotBlank() && typed != lastTypedText) {
                     lastTypedText = typed
-                    // Coalesce consecutive typing in the same field into one type_text step
                     val current = _steps.value.toMutableList()
                     if (current.lastOrNull()?.action == "type_text") {
                         current[current.lastIndex] = AgentStepAction(
@@ -125,6 +158,7 @@ object MacroRecorder {
             }
 
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                if (!inTargetApp) return
                 if (now - lastEventMs < 700L) return
                 lastEventMs = now
                 if (_steps.value.lastOrNull()?.action != "scroll") {
@@ -150,6 +184,7 @@ object MacroRecorder {
 
     fun stopAndSave(skillMemory: SkillMemory, customName: String? = null): LearnedSkill? {
         _isRecording.value = false
+        inTargetApp = false
         val captured = _steps.value
         if (captured.isEmpty()) return null
 
@@ -160,6 +195,7 @@ object MacroRecorder {
 
     fun cancelRecording() {
         _isRecording.value = false
+        inTargetApp = false
         _steps.value = emptyList()
     }
 

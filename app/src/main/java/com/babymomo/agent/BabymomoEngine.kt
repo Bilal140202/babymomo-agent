@@ -23,8 +23,26 @@ object BabymomoEngine {
     private val _logs = MutableStateFlow<List<AgentLog>>(emptyList())
     val logs: StateFlow<List<AgentLog>> = _logs.asStateFlow()
 
+    private val _isRunning = MutableStateFlow(false)
+    val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+    private val _cancelEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val cancelEvents: kotlinx.coroutines.flow.SharedFlow<Unit> = _cancelEvents
+
     @Volatile
     var lastGoal: String? = null
+
+    fun setRunning(running: Boolean) {
+        _isRunning.value = running
+    }
+
+    fun requestCancel() {
+        if (::taskRouter.isInitialized) {
+            taskRouter.cancelCurrent()
+        }
+        _isRunning.value = false
+        _cancelEvents.tryEmit(Unit)
+    }
 
     @Volatile
     private var initialized = false

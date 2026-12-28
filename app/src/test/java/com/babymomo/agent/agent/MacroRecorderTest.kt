@@ -24,5 +24,8 @@ class MacroRecorderTest {
         val saved = MacroRecorder.stopAndSave(mem, "Message Mom")
         assertNotNull(saved)
         assertEquals(3, mem.findMatch("Message Mom")?.steps?.size)
+        org.junit.Assert.assertTrue(MacroRecorder.isIgnoredPackage("com.google.android.googlequicksearchbox"))
+        org.junit.Assert.assertTrue(MacroRecorder.isIgnoredPackage("com.google.android.apps.nexuslauncher"))
+        org.junit.Assert.assertFalse(MacroRecorder.isIgnoredPackage("com.instagram.android"))
     }
 }

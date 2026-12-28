@@ -230,9 +230,11 @@ class OverlayService : Service() {
                     }
                     startActivity(openApp)
                 } else {
-                    BabymomoEngine.taskRouter.cancelCurrent()
+                    BabymomoEngine.requestCancel()
                     activeTaskJob?.cancel()
+                    AgentForegroundService.stop(this@OverlayService)
                     BabymomoEngine.emitLog(AgentLog("Stopped from overlay.", AgentLog.LogType.WARNING))
+                    bubbleStatusText.text = "Stopped"
                     visibility = View.GONE
                 }
             }
@@ -265,8 +267,11 @@ class OverlayService : Service() {
                         moved = true
                     }
                     if (moved) {
-                        params.x = initialX + dx
-                        params.y = initialY + dy
+                        val dm = resources.displayMetrics
+                        val maxX = (dm.widthPixels - rootContainer.width.coerceAtLeast(dp(120))).coerceAtLeast(0)
+                        val maxY = (dm.heightPixels - rootContainer.height.coerceAtLeast(dp(60))).coerceAtLeast(dp(40))
+                        params.x = (initialX + dx).coerceIn(0, maxX)
+                        params.y = (initialY + dy).coerceIn(dp(32), maxY)
                         updateWindowLayoutSafe()
                     }
                     true
