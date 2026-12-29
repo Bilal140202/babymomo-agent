@@ -163,13 +163,7 @@ class OverlayService : Service() {
                     autoDismissJob = serviceScope.launch {
                         kotlinx.coroutines.delay(1800)
                         if (!BabymomoEngine.isRunning.value && !com.babymomo.agent.agent.MacroRecorder.isRecording.value && !isExpanded) {
-                            if (::bubbleView.isInitialized) {
-                                bubbleView.animate().alpha(0f).setDuration(250).withEndAction {
-                                    stopSelf()
-                                }.start()
-                            } else {
-                                stopSelf()
-                            }
+                            dismissWithByeAnimation()
                         }
                     }
                 }
@@ -195,7 +189,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun typewriteStatus(fullText: String) {
+    private fun typewriteStatus(fullText: String, charDelayMs: Long = 22L) {
         typewriterJob?.cancel()
         typewriterJob = serviceScope.launch {
             if (bubbleStatusText.text.toString() == fullText) return@launch
@@ -203,7 +197,7 @@ class OverlayService : Service() {
             for (ch in fullText) {
                 sb.append(ch)
                 bubbleStatusText.text = sb.toString()
-                kotlinx.coroutines.delay(16)
+                kotlinx.coroutines.delay(charDelayMs)
             }
         }
     }
@@ -215,35 +209,110 @@ class OverlayService : Service() {
         pillDrawer.scaleX = 0.2f
         pillDrawer.translationX = -dp(24).toFloat()
 
-        mascotIcon.scaleX = 0.4f
-        mascotIcon.scaleY = 0.4f
+        mascotIcon.scaleX = 0.35f
+        mascotIcon.scaleY = 0.35f
         mascotIcon.rotation = 0f
 
         serviceScope.launch {
-            // Phase 1: Mascot pops in, twitches, and blinks
-            mascotIcon.animate().scaleX(1.08f).scaleY(1.08f).setDuration(160).start()
+            // Phase 1 (Slow & expressive): Mascot pops in, tilts/twitches, and blinks
+            mascotIcon.animate().scaleX(1.1f).scaleY(1.1f).setDuration(240).start()
+            kotlinx.coroutines.delay(250)
+            mascotIcon.animate().scaleX(1f).scaleY(1f).rotation(-12f).setDuration(180).start()
+            kotlinx.coroutines.delay(190)
+            mascotIcon.animate().rotation(12f).setDuration(180).start()
+            kotlinx.coroutines.delay(190)
+            mascotIcon.animate().rotation(0f).setDuration(150).start()
             kotlinx.coroutines.delay(170)
-            mascotIcon.animate().scaleX(1f).scaleY(1f).rotation(-10f).setDuration(80).start()
-            kotlinx.coroutines.delay(85)
-            mascotIcon.animate().rotation(10f).setDuration(80).start()
-            kotlinx.coroutines.delay(85)
-            mascotIcon.animate().rotation(0f).scaleY(0.16f).setDuration(75).start()
-            kotlinx.coroutines.delay(80)
-            mascotIcon.animate().scaleY(1f).setDuration(90).start()
-            kotlinx.coroutines.delay(110)
 
-            // Phase 2: Pill drawer slides out from behind the mascot & types status
+            // Slow, visible blink
+            mascotIcon.animate().scaleY(0.12f).setDuration(130).start()
+            kotlinx.coroutines.delay(150)
+            mascotIcon.animate().scaleY(1f).setDuration(160).start()
+            kotlinx.coroutines.delay(220)
+
+            // Phase 2: Pill drawer slowly slides out from behind the mascot & types status
             pillDrawer.visibility = View.VISIBLE
             pillDrawer.pivotX = 0f
             pillDrawer.animate()
                 .alpha(1f)
                 .scaleX(1f)
                 .translationX(0f)
-                .setDuration(260)
+                .setDuration(420)
                 .start()
 
+            kotlinx.coroutines.delay(180)
             hasPlayedIntro = true
-            typewriteStatus(initialStatus)
+            typewriteStatus(initialStatus, charDelayMs = 24L)
+            startIdleBlinkLoop()
+        }
+    }
+
+    private fun startIdleBlinkLoop() {
+        serviceScope.launch {
+            var tick = 0
+            while (isRunning) {
+                val waitMs = if (tick % 3 == 2) 4200L else 3100L
+                kotlinx.coroutines.delay(waitMs)
+                if (!::mascotIcon.isInitialized || !hasPlayedIntro) continue
+                mascotIcon.animate().scaleY(0.12f).setDuration(110).start()
+                kotlinx.coroutines.delay(125)
+                mascotIcon.animate().scaleY(1f).setDuration(140).start()
+                if (tick % 4 == 3) {
+                    kotlinx.coroutines.delay(180)
+                    mascotIcon.animate().scaleY(0.12f).setDuration(100).start()
+                    kotlinx.coroutines.delay(115)
+                    mascotIcon.animate().scaleY(1f).setDuration(130).start()
+                }
+                tick++
+            }
+        }
+    }
+
+    private fun dismissWithByeAnimation() {
+        autoDismissJob?.cancel()
+        typewriterJob?.cancel()
+        serviceScope.launch {
+            if (::bubbleStatusText.isInitialized && ::pillDrawer.isInitialized && ::mascotIcon.isInitialized) {
+                bubbleStopBtn.visibility = View.GONE
+                bubbleCloseBtn.visibility = View.GONE
+                // 1. Type "Bye! 👋"
+                val bye = "Bye! 👋"
+                val sb = StringBuilder()
+                for (ch in bye) {
+                    sb.append(ch)
+                    bubbleStatusText.text = sb.toString()
+                    kotlinx.coroutines.delay(45)
+                }
+                kotlinx.coroutines.delay(380)
+
+                // 2. Slowly slide writing area back inside behind the mascot
+                pillDrawer.pivotX = 0f
+                pillDrawer.animate()
+                    .alpha(0f)
+                    .scaleX(0.15f)
+                    .translationX(-dp(24).toFloat())
+                    .setDuration(380)
+                    .start()
+                kotlinx.coroutines.delay(400)
+
+                // 3. Mascot jumps up slightly and fades out
+                mascotIcon.animate()
+                    .translationY(-dp(20).toFloat())
+                    .scaleX(1.12f)
+                    .scaleY(1.12f)
+                    .setDuration(180)
+                    .start()
+                kotlinx.coroutines.delay(190)
+                mascotIcon.animate()
+                    .translationY(dp(6).toFloat())
+                    .scaleX(0.5f)
+                    .scaleY(0.5f)
+                    .alpha(0f)
+                    .setDuration(240)
+                    .start()
+                kotlinx.coroutines.delay(250)
+            }
+            stopSelf()
         }
     }
 
@@ -347,8 +416,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
             setOnClickListener {
-                autoDismissJob?.cancel()
-                stopSelf()
+                dismissWithByeAnimation()
             }
         }
 
