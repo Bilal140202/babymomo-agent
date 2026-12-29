@@ -73,6 +73,14 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         observeLogs()
 
+        getSharedPreferences("babymomo_crash", MODE_PRIVATE).let { sp ->
+            val trace = sp.getString("last_crash", null)
+            if (!trace.isNullOrBlank()) {
+                BabymomoEngine.emitLog(AgentLog("Previous crash:\n${trace.take(600)}", AgentLog.LogType.ERROR))
+                sp.edit().remove("last_crash").apply()
+            }
+        }
+
         AutomationScheduler.syncAll(this)
         if (Prefs.telegramEnabled && Prefs.telegramToken.isNotBlank()) {
             TelegramBotManager.start(this)
@@ -297,9 +305,24 @@ class MainActivity : AppCompatActivity() {
                     maxSteps = 0
                 )
                 if (Prefs.ttsEnabled && result.isNotBlank()) {
-                    voiceService.speak(result)
+                    try {
+                        voiceService.speak(result)
+                    } catch (_: Throwable) {
+                    }
                 }
                 refreshStatusBadges()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val errMsg = "${t.javaClass.simpleName}: ${t.message ?: "Unknown error"}"
+                BabymomoEngine.emitLog(AgentLog("Task error: $errMsg", AgentLog.LogType.ERROR))
+                com.babymomo.agent.service.AgentForegroundService.updateStatus(
+                    context = this@MainActivity,
+                    title = "Babymomo Error",
+                    status = errMsg.take(120),
+                    step = 0,
+                    maxSteps = 0
+                )
             } finally {
                 BabymomoEngine.setRunning(false)
                 setRunningState(false)

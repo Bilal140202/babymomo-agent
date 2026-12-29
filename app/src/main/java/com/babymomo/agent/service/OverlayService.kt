@@ -57,14 +57,17 @@ class OverlayService : Service() {
 
         fun start(context: Context, autoShow: Boolean = false) {
             if (!Settings.canDrawOverlays(context)) return
-            val intent = Intent(context, OverlayService::class.java).apply {
-                action = ACTION_START
-                putExtra(EXTRA_AUTO_SHOW, autoShow)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                val intent = Intent(context, OverlayService::class.java).apply {
+                    action = ACTION_START
+                    putExtra(EXTRA_AUTO_SHOW, autoShow)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Throwable) {
             }
         }
 
@@ -117,9 +120,24 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         voiceService = VoiceService(this)
 
-        startForeground(NOTIF_ID, buildNotification("Floating assistant active"))
-        setupOverlayViews()
-        observeLogs()
+        try {
+            val notif = buildNotification("Floating assistant active")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (t: Throwable) {
+            BabymomoEngine.emitLog(AgentLog("Overlay FGS warning: ${t.message}", AgentLog.LogType.WARNING))
+        }
+        try {
+            setupOverlayViews()
+            observeLogs()
+        } catch (t: Throwable) {
+            BabymomoEngine.emitLog(AgentLog("Overlay init error: ${t.message}", AgentLog.LogType.WARNING))
+            isRunning = false
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -674,8 +692,12 @@ class OverlayService : Service() {
                 }
                 statusText.text = result
                 voiceService?.speak(result)
-            } catch (e: Exception) {
-                statusText.text = "Error: ${e.message ?: "Failed"}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = "${t.javaClass.simpleName}: ${t.message ?: "Failed"}"
+                statusText.text = "Error: $msg"
+                BabymomoEngine.emitLog(AgentLog("Overlay error: $msg", AgentLog.LogType.ERROR))
             } finally {
                 runButton.isEnabled = true
                 stopButton.isEnabled = false

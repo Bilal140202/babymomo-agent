@@ -21,6 +21,22 @@ class BabymomoApp : Application() {
         instance = this
         Prefs.init(this)
         createNotificationChannels()
+        installCrashRecorder()
+    }
+
+    private fun installCrashRecorder() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val trace = android.util.Log.getStackTraceString(throwable).take(3500)
+                getSharedPreferences("babymomo_crash", MODE_PRIVATE)
+                    .edit()
+                    .putString("last_crash", trace)
+                    .commit()
+            } catch (_: Throwable) {
+            }
+            prev?.uncaughtException(thread, throwable)
+        }
     }
 
     private fun createNotificationChannels() {

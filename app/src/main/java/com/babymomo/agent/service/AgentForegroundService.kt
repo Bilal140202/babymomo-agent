@@ -75,15 +75,18 @@ class AgentForegroundService : Service() {
         val step = intent?.getIntExtra(EXTRA_STEP, 0) ?: 0
         val max = intent?.getIntExtra(EXTRA_MAX, 0) ?: 0
 
-        val notif = buildNotification(title, status, step, max)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notif)
-        }
+        try {
+            val notif = buildNotification(title, status, step, max)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
 
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, notif)
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIF_ID, notif)
+        } catch (_: Throwable) {
+        }
         return START_NOT_STICKY
     }
 

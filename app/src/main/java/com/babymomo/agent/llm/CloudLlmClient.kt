@@ -45,50 +45,64 @@ class CloudLlmClient(
         temperature: Double = 0.2,
         maxTokens: Int = 1024
     ): CloudCallResult = withContext(Dispatchers.IO) {
-        val url = "${provider.baseUrl.trimEnd('/')}/chat/completions"
+        try {
+            val rawBase = provider.baseUrl.trim().trimEnd('/')
+            if (rawBase.isBlank()) {
+                return@withContext CloudCallResult(ok = false, error = "Provider base URL is empty")
+            }
+            val normalizedBase = if (rawBase.startsWith("http://") || rawBase.startsWith("https://")) {
+                rawBase
+            } else {
+                "https://$rawBase"
+            }
+            val url = if (normalizedBase.endsWith("/chat/completions")) {
+                normalizedBase
+            } else {
+                "$normalizedBase/chat/completions"
+            }
 
-        val payload = buildJsonObject {
-            put("model", provider.model)
-            put("temperature", temperature)
-            put("max_tokens", maxTokens)
-            put("messages", buildJsonArray {
-                for (msg in messages) {
-                    addJsonObject {
-                        put("role", msg.role)
-                        if (msg.imageBase64 != null && provider.supportsVision) {
-                            put("content", buildJsonArray {
-                                addJsonObject {
-                                    put("type", "text")
-                                    put("text", msg.content)
-                                }
-                                addJsonObject {
-                                    put("type", "image_url")
-                                    put("image_url", buildJsonObject {
-                                        put("url", "data:image/jpeg;base64,${msg.imageBase64}")
-                                    })
-                                }
-                            })
-                        } else {
-                            put("content", msg.content)
+            val payload = buildJsonObject {
+                put("model", provider.model.trim())
+                put("temperature", temperature)
+                put("max_tokens", maxTokens)
+                put("messages", buildJsonArray {
+                    for (msg in messages) {
+                        addJsonObject {
+                            put("role", msg.role)
+                            if (msg.imageBase64 != null && provider.supportsVision) {
+                                put("content", buildJsonArray {
+                                    addJsonObject {
+                                        put("type", "text")
+                                        put("text", msg.content)
+                                    }
+                                    addJsonObject {
+                                        put("type", "image_url")
+                                        put("image_url", buildJsonObject {
+                                            put("url", "data:image/jpeg;base64,${msg.imageBase64}")
+                                        })
+                                    }
+                                })
+                            } else {
+                                put("content", msg.content)
+                            }
                         }
                     }
-                }
-            })
-        }
+                })
+            }
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody(jsonMedia))
-            .header("Content-Type", "application/json")
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .header("Content-Type", "application/json")
 
-        if (provider.apiKey.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer ${provider.apiKey}")
-        }
-        for ((k, v) in provider.extraHeaders) {
-            reqBuilder.header(k, v)
-        }
+            val cleanKey = provider.apiKey.trim().replace("\n", "").replace("\r", "")
+            if (cleanKey.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $cleanKey")
+            }
+            for ((k, v) in provider.extraHeaders) {
+                reqBuilder.header(k.trim(), v.trim())
+            }
 
-        try {
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
