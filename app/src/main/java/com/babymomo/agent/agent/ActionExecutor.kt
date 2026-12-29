@@ -159,20 +159,24 @@ class ActionExecutor(
             "click_at" -> {
                 if (a11y == null) return ExecutionOutcome(false, "AccessibilityService not enabled")
                 val (w, h) = a11y.getScreenMetrics()
-                val xPct = p["x"]?.toFloatOrNull() ?: 50f
-                val yPct = p["y"]?.toFloatOrNull() ?: 50f
-                val px = (xPct.coerceIn(0f, 100f) / 100f) * w
-                val py = (yPct.coerceIn(0f, 100f) / 100f) * h
+                val rawX = p["x"]?.toFloatOrNull() ?: 50f
+                val rawY = p["y"]?.toFloatOrNull() ?: 50f
+                val isPixels = rawX > 100f || rawY > 100f
+                val px = if (isPixels) rawX.coerceIn(0f, w.toFloat()) else (rawX.coerceIn(0f, 100f) / 100f) * w
+                val py = if (isPixels) rawY.coerceIn(0f, h.toFloat()) else (rawY.coerceIn(0f, 100f) / 100f) * h
                 val ok = a11y.tap(px, py)
-                ExecutionOutcome(ok, "Tapped (${xPct.toInt()}%, ${yPct.toInt()}%)")
+                ExecutionOutcome(ok, "Tapped (${px.toInt()}, ${py.toInt()})")
             }
             "long_press" -> {
                 if (a11y == null) return ExecutionOutcome(false, "AccessibilityService not enabled")
                 val (w, h) = a11y.getScreenMetrics()
-                val xPct = p["x"]?.toFloatOrNull() ?: 50f
-                val yPct = p["y"]?.toFloatOrNull() ?: 50f
-                val ok = a11y.longPress((xPct / 100f) * w, (yPct / 100f) * h)
-                ExecutionOutcome(ok, "Long-pressed (${xPct.toInt()}%, ${yPct.toInt()}%)")
+                val rawX = p["x"]?.toFloatOrNull() ?: 50f
+                val rawY = p["y"]?.toFloatOrNull() ?: 50f
+                val isPixels = rawX > 100f || rawY > 100f
+                val px = if (isPixels) rawX.coerceIn(0f, w.toFloat()) else (rawX.coerceIn(0f, 100f) / 100f) * w
+                val py = if (isPixels) rawY.coerceIn(0f, h.toFloat()) else (rawY.coerceIn(0f, 100f) / 100f) * h
+                val ok = a11y.longPress(px, py)
+                ExecutionOutcome(ok, "Long-pressed (${px.toInt()}, ${py.toInt()})")
             }
             "type_text" -> {
                 if (a11y == null) return ExecutionOutcome(false, "AccessibilityService not enabled")

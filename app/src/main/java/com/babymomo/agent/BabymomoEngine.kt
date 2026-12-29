@@ -101,8 +101,17 @@ object BabymomoEngine {
 
     fun buildProviderChain(): List<ProviderConfig> {
         val list = mutableListOf<ProviderConfig>()
-        if (Prefs.pollinationsEnabled) {
-            list.add(FreeProviderPresets.pollinations())
+        if (Prefs.customBaseUrl.isNotBlank() && Prefs.customModel.isNotBlank()) {
+            list.add(
+                ProviderConfig(
+                    id = FreeProviderPresets.CUSTOM_ID,
+                    name = "Custom (${Prefs.customModel})",
+                    baseUrl = Prefs.customBaseUrl,
+                    apiKey = Prefs.customApiKey,
+                    model = Prefs.customModel,
+                    requiresKey = false
+                )
+            )
         }
         if (Prefs.geminiApiKey.isNotBlank()) {
             list.add(FreeProviderPresets.gemini(Prefs.geminiApiKey))
@@ -116,17 +125,8 @@ object BabymomoEngine {
         if (Prefs.cloudflareAccountId.isNotBlank() && Prefs.cloudflareApiKey.isNotBlank()) {
             list.add(FreeProviderPresets.cloudflare(Prefs.cloudflareAccountId, Prefs.cloudflareApiKey))
         }
-        if (Prefs.customBaseUrl.isNotBlank() && Prefs.customModel.isNotBlank()) {
-            list.add(
-                ProviderConfig(
-                    id = FreeProviderPresets.CUSTOM_ID,
-                    name = "Custom OpenAI",
-                    baseUrl = Prefs.customBaseUrl,
-                    apiKey = Prefs.customApiKey,
-                    model = Prefs.customModel,
-                    requiresKey = false
-                )
-            )
+        if (Prefs.pollinationsEnabled) {
+            list.add(FreeProviderPresets.pollinations())
         }
         return list
     }

@@ -34,11 +34,19 @@ data class DownloadState(
 object ModelCatalog {
     val recommendedModels = listOf(
         RecommendedModel(
-            id = "qwen25-1.5b-q4",
-            name = "Qwen 2.5 1.5B Instruct (Q4_K_M)",
-            sizeLabel = "~1.1 GB • Fast & smart JSON",
-            url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            filename = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            id = "qwen25-0.5b-litert",
+            name = "Qwen 2.5 0.5B Instruct (LiteRT .task)",
+            sizeLabel = "~521 MB • Recommended: Fast MediaPipe GPU/CPU",
+            url = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/6c237a59eedeb06a821b21f0a59b03d346ac8bc3/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+            filename = "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+            format = "LiteRT .task"
+        ),
+        RecommendedModel(
+            id = "qwen25-0.5b-q4",
+            name = "Qwen 2.5 0.5B Instruct (Q4_K_M)",
+            sizeLabel = "~490 MB • Lightweight GGUF",
+            url = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            filename = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
             format = "GGUF"
         ),
         RecommendedModel(
