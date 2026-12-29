@@ -61,17 +61,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
-            val bars = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                    androidx.core.view.WindowInsetsCompat.Type.ime()
-            )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            if (insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) && ::logAdapter.isInitialized) {
+        applyScreenInsets(binding.root, includeIme = true) { imeVisible ->
+            if (imeVisible && ::logAdapter.isInitialized) {
                 val count = logAdapter.itemCount
                 if (count > 0) binding.rvLogs.post { binding.rvLogs.scrollToPosition(count - 1) }
             }
-            insets
         }
 
         voiceService = VoiceService(this)

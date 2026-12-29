@@ -27,6 +27,7 @@ class AutomationsActivity : AppCompatActivity() {
         Prefs.init(this)
         binding = ActivityAutomationsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScreenInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.fabAddAutomation.setOnClickListener {

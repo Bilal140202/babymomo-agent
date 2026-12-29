@@ -43,6 +43,7 @@ class OnboardingActivity : AppCompatActivity() {
         Prefs.init(this)
         binding = ActivityOnboardingBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScreenInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
 

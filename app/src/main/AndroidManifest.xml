@@ -51,10 +51,22 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.OnboardingActivity" android:exported="false" />
-        <activity android:name=".ui.SettingsActivity" android:exported="false" />
-        <activity android:name=".ui.LocalModelsActivity" android:exported="false" />
-        <activity android:name=".ui.AutomationsActivity" android:exported="false" />
+        <activity
+            android:name=".ui.OnboardingActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.LocalModelsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.AutomationsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".service.AgentAccessibilityService"

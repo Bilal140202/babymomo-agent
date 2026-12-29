@@ -42,6 +42,7 @@ class LocalModelsActivity : AppCompatActivity() {
         BabymomoEngine.init(this)
         binding = ActivityLocalModelsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScreenInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
 

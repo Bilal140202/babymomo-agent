@@ -18,6 +18,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.init(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScreenInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         loadSettings()
