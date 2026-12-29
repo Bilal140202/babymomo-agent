@@ -65,7 +65,7 @@ class AgentLoop(
             if (isCancelled) return "Stopped by user."
 
             val snapshot = ScreenCapture.capture(a11y)
-            var screenDesc = snapshot.toPromptText()
+            var screenDesc = snapshot.toPromptText(maxElements = if (Prefs.preferOfflineLocal) 25 else 50)
 
             if (snapshot.isSparse() && Prefs.vlmEnabled && llmRouter.hasVisionProvider()) {
                 val statusMsg = "Step $stepIdx/$maxSteps: Reading screen via Vision AI..."

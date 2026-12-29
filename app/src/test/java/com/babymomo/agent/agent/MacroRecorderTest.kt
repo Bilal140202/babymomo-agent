@@ -28,4 +28,25 @@ class MacroRecorderTest {
         org.junit.Assert.assertTrue(MacroRecorder.isIgnoredPackage("com.google.android.apps.nexuslauncher"))
         org.junit.Assert.assertFalse(MacroRecorder.isIgnoredPackage("com.instagram.android"))
     }
+
+    @Test
+    fun `optimizeSteps strips pre-app noise, extra scrolls, and tap-then-back mistakes`() {
+        val raw = listOf(
+            AgentStepAction("scroll", mapOf("direction" to "down")),
+            AgentStepAction("open_app", mapOf("package" to "com.instagram.android")),
+            AgentStepAction("click_text", mapOf("text" to "WrongButton")),
+            AgentStepAction("press_back"),
+            AgentStepAction("click_text", mapOf("text" to "Search")),
+            AgentStepAction("scroll", mapOf("direction" to "down")),
+            AgentStepAction("scroll", mapOf("direction" to "down")),
+            AgentStepAction("type_text", mapOf("text" to "ahyeon"))
+        )
+        val clean = MacroRecorder.optimizeSteps(raw)
+        assertEquals(4, clean.size)
+        assertEquals("open_app", clean[0].action)
+        assertEquals("click_text", clean[1].action)
+        assertEquals("Search", clean[1].params["text"])
+        assertEquals("scroll", clean[2].action)
+        assertEquals("type_text", clean[3].action)
+    }
 }

@@ -134,6 +134,7 @@ object MacroRecorder {
 
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 if (!inTargetApp) return
+                if (event.isPassword || (event.addedCount == 0 && event.removedCount == 0)) return
                 val typed = event.text?.firstOrNull()?.toString().orEmpty()
                 if (typed.isNotBlank() && typed != lastTypedText) {
                     lastTypedText = typed
@@ -182,14 +183,49 @@ object MacroRecorder {
         _steps.value = current
     }
 
+    /**
+     * Smartly organizes recorded steps by stripping extra/redundant noise:
+     * - Drops steps before the first real target app open
+     * - Collapses consecutive identical steps and consecutive scrolls
+     * - Drops an accidental tap immediately followed by press_back
+     */
+    fun optimizeSteps(raw: List<AgentStepAction>): List<AgentStepAction> {
+        if (raw.isEmpty()) return emptyList()
+
+        val firstAppIdx = raw.indexOfFirst { it.action == "open_app" }
+        val trimmed = if (firstAppIdx > 0) raw.subList(firstAppIdx, raw.size) else raw
+
+        val out = mutableListOf<AgentStepAction>()
+        for (step in trimmed) {
+            val prev = out.lastOrNull()
+            if (prev != null && prev.action == step.action && prev.params == step.params) {
+                continue
+            }
+            if (step.action == "scroll" && prev?.action == "scroll") {
+                continue
+            }
+            if (step.action == "press_back" && prev != null && prev.action in setOf("click_text", "click_at")) {
+                out.removeAt(out.lastIndex)
+                continue
+            }
+            if (step.action == "type_text" && prev?.action == "type_text") {
+                out[out.lastIndex] = step
+                continue
+            }
+            out.add(step)
+        }
+        return out
+    }
+
     fun stopAndSave(skillMemory: SkillMemory, customName: String? = null): LearnedSkill? {
         _isRecording.value = false
         inTargetApp = false
-        val captured = _steps.value
-        if (captured.isEmpty()) return null
+        val raw = _steps.value
+        val optimized = optimizeSteps(raw)
+        if (optimized.isEmpty()) return null
 
-        val name = customName?.trim()?.takeIf { it.isNotBlank() } ?: buildAutoName(captured)
-        skillMemory.recordSuccess(name, captured)
+        val name = customName?.trim()?.takeIf { it.isNotBlank() } ?: buildAutoName(optimized)
+        skillMemory.recordSuccess(name, optimized)
         return skillMemory.findMatch(name)
     }
 

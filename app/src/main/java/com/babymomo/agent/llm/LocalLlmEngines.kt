@@ -7,6 +7,7 @@ import com.llamatik.library.platform.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 
 class LlamaCppEngine : LocalLlmEngine {
     override val engineName: String = "llama.cpp (Llamatik GGUF)"
@@ -17,17 +18,38 @@ class LlamaCppEngine : LocalLlmEngine {
 
     override suspend fun isReady(): Boolean = loadedPath != null
 
+    private fun hasValidGgufHeader(file: File): Boolean {
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                if (raf.length() < 16) return false
+                val magic = ByteArray(4)
+                raf.readFully(magic)
+                magic[0] == 'G'.code.toByte() &&
+                    magic[1] == 'G'.code.toByte() &&
+                    magic[2] == 'U'.code.toByte() &&
+                    magic[3] == 'F'.code.toByte()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override suspend fun loadModel(modelPath: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val file = File(modelPath)
             if (!file.exists() || !file.isFile || file.length() < 1024L) {
-                return@withContext Result.failure(IllegalArgumentException("Invalid GGUF file: $modelPath"))
+                return@withContext Result.failure(IllegalArgumentException("Model file missing or too small: $modelPath"))
+            }
+            if (!hasValidGgufHeader(file)) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Corrupted or incomplete GGUF file (bad magic header). Please re-download in Local AI.")
+                )
             }
             if (loadedPath == modelPath) return@withContext Result.success(Unit)
 
             LlamaBridge.updateGenerateParams(
-                temperature = 0.2f,
-                maxTokens = 512,
+                temperature = 0.15f,
+                maxTokens = 160,
                 topP = 0.9f,
                 topK = 40,
                 repeatPenalty = 1.1f
@@ -57,12 +79,13 @@ class LlamaCppEngine : LocalLlmEngine {
                 }
                 val out = LlamaBridge.generate(prompt)
                 if (out.isBlank()) {
-                    Result.failure(IllegalStateException("Empty local GGUF generation"))
+                    Result.failure(IllegalStateException("Local model returned empty output"))
                 } else {
                     Result.success(out)
                 }
             } catch (t: Throwable) {
                 Log.e("LlamaCppEngine", "GGUF generation error", t)
+                loadedPath = null
                 Result.failure(t)
             }
         }
@@ -95,7 +118,7 @@ class MediaPipeLlmEngine(private val context: Context) : LocalLlmEngine {
             inference?.close()
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modelPath)
-                .setMaxTokens(1024)
+                .setMaxTokens(512)
                 .setMaxTopK(40)
                 .build()
             inference = LlmInference.createFromOptions(context, options)

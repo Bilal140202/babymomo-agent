@@ -23,58 +23,40 @@ class TaskRouter(
         "\\b(?:using|with|in|via|on)\\s+([a-zA-Z0-9 _.-]{2,30}?)(?:\\s+app)?$",
         RegexOption.IGNORE_CASE
     )
+    private val openAppAndRegex = Regex(
+        "^(?:open|launch|start)\\s+([a-zA-Z0-9 _.-]{2,30}?)\\s+(?:and|then|to)\\s+.+$",
+        RegexOption.IGNORE_CASE
+    )
 
     private fun buildRouteSystemPrompt(): String {
-        val installedApps = intentControl.listInstalledAppNames(50)
-        val appsSection = if (installedApps.isNotEmpty()) {
-            "\nInstalled apps on this phone: ${installedApps.joinToString(", ")}\n"
-        } else {
-            ""
-        }
+        val compact = Prefs.preferOfflineLocal
+        val appsSection = if (!compact) {
+            val installedApps = intentControl.listInstalledAppNames(35)
+            if (installedApps.isNotEmpty()) "\nInstalled apps: ${installedApps.joinToString(", ")}\n" else ""
+        } else ""
 
         return """
-            You are Babymomo, an intelligent Android AI phone controller.
-            Prefer instant CLI/Intent JSON fast-paths whenever possible!
+            You are Babymomo, an Android AI phone controller. Return ONLY JSON: {"action":"...", "params":{...}, "response":"..."}.
             $appsSection
-            CRITICAL ROUTING RULES:
-            - If the user wants to find a phone/device, control a setting, or do something inside an app (e.g. "find my phone", "using find hub", "check whatsapp", "play music"), NEVER use search_web! Use open_app or execute_task.
-            - Only use search_web when the user explicitly asks to search the web/Google or look up general internet info.
-            - If a task requires multiple UI steps inside an app (opening + tapping/searching/reading), return execute_task.
-
-            Available fast-path actions:
-            1. open_app: {"app_name": "YouTube"}
-            2. open_url: {"url": "https://example.com"}
-            3. search_web: {"query": "..."}
-            4. make_call: {"contact_name": "Mom"} or {"phone_number": "+91..."}
-            5. send_sms: {"contact_name": "Mom", "message": "..."}
-            6. set_alarm: {"hour": 7, "minute": 30, "label": "..."}
-            7. set_timer: {"minutes": 10}
-            8. set_volume: {"level": 50}
-            9. set_brightness: {"level": 70}
-            10. media_control: {"command": "play_pause|next|previous|stop"}
-            11. toggle_wifi: {"enable": true}
-            12. toggle_bluetooth: {"enable": false}
-            13. force_stop: {"package": "com.example.app"}
-            14. shizuku_shell: {"command": "dumpsys battery"}
-            15. termux_run: {"command": "termux-battery-status"}
-            16. read_notifications: {}
-            17. clipboard_set: {"text": "..."}
-            18. clipboard_get: {}
-            19. general_query: {"answer": "..."}
-            20. execute_task: {"goal": "..."} (for multi-step UI navigation inside apps)
-            Return ONLY JSON:
-            {"action":"...", "params":{...}, "response":"..."}
+            Rules:
+            - Never use search_web for phone/app tasks; use open_app or execute_task.
+            - Actions: open_app{"app_name"}, open_url{"url"}, search_web{"query"}, make_call{"contact_name"}, send_sms{"contact_name","message"}, set_alarm{"hour","minute"}, set_timer{"minutes"}, set_volume{"level"}, set_brightness{"level"}, media_control{"command"}, toggle_wifi{"enable"}, toggle_bluetooth{"enable"}, shizuku_shell{"command"}, termux_run{"command"}, read_notifications{}, general_query{"answer"}, execute_task{"goal"}.
         """.trimIndent()
     }
 
     /**
-     * Zero-LLM deterministic fast-path for explicit CLI prefixes or ultra-common commands.
+     * Zero-LLM deterministic fast-path for greetings, explicit CLI prefixes, and ultra-common commands.
      */
     fun tryDeterministicFastPath(input: String): AgentStepAction? {
         val trimmed = input.trim()
-        val lower = trimmed.lowercase()
+        val lower = trimmed.lowercase().trimEnd('!', '.', '?')
 
         return when {
+            lower in setOf("hi", "hello", "hey", "yo", "hii", "helo", "good morning", "good evening") -> AgentStepAction(
+                "general_query",
+                mapOf("answer" to "Hi! Tell me what you want to do on your phone."),
+                "Hi! Tell me what you want to do on your phone."
+            )
             lower.startsWith("termux:") -> AgentStepAction(
                 "termux_run",
                 mapOf("command" to trimmed.substringAfter(":").trim()),
@@ -85,7 +67,7 @@ class TaskRouter(
                 mapOf("command" to trimmed.substringAfter(":").trim()),
                 "Running Shizuku shell command"
             )
-            lower.startsWith("open ") && !lower.contains(" and ") && !lower.contains(" to ") -> AgentStepAction(
+            lower.startsWith("open ") && !lower.contains(" and ") && !lower.contains(" to ") && !lower.contains(" then ") -> AgentStepAction(
                 "open_app",
                 mapOf("app_name" to trimmed.substring(5).trim()),
                 "Opening app"
@@ -104,11 +86,20 @@ class TaskRouter(
     }
 
     /**
-     * Extracts target app name from phrases like "Find moto e32 location using find hub app"
+     * Extracts target app name from phrases like:
+     * - "Find moto e32 location using find hub app"
+     * - "Open Instagram and play ahyeon"
      * so we can open the app immediately with 0 LLM calls and skip the router LLM step.
      */
     fun extractPreLaunchApp(input: String): String? {
-        val m = usingAppRegex.find(input.trim()) ?: return null
+        val trimmed = input.trim()
+        val openMatch = openAppAndRegex.find(trimmed)
+        if (openMatch != null) {
+            val app = openMatch.groupValues[1].trim()
+            if (app.length >= 2) return app
+        }
+
+        val m = usingAppRegex.find(trimmed) ?: return null
         val candidate = m.groupValues[1].trim()
         if (candidate.length < 2) return null
         val ignore = setOf("google", "internet", "web", "browser", "ai", "phone", "voice")
@@ -120,7 +111,7 @@ class TaskRouter(
         onLog: (AgentLog) -> Unit,
         onConfirmRequired: suspend (String) -> Boolean
     ): String {
-        // Layer 1a: Zero-LLM deterministic CLI / Intent fast-path
+        // Layer 1a: Zero-LLM deterministic CLI / Greeting / Intent fast-path
         val direct = tryDeterministicFastPath(goal)
         if (direct != null) {
             return runRoutedAction(direct, onLog, onConfirmRequired)
@@ -153,18 +144,18 @@ class TaskRouter(
             return agentLoop.run(goal, onLog, onConfirmRequired)
         }
 
-        // Layer 1c: Pre-launch app if user explicitly named "... using <App>" (saves 1 LLM call!)
+        // Layer 1c: Pre-launch app if user explicitly named "Open <App> and ..." or "... using <App>" (saves 1 LLM call!)
         val preApp = extractPreLaunchApp(goal)
         if (preApp != null) {
             val (opened, openMsg) = intentControl.openApp(preApp)
             if (opened) {
                 onLog(AgentLog("$openMsg (instant pre-launch)", AgentLog.LogType.ACTION))
-                delay(1000)
+                delay(1100)
                 return agentLoop.run(goal, onLog, onConfirmRequired)
             }
         }
 
-        // Layer 1d: LLM Fast-Path JSON Router (with installed apps context)
+        // Layer 1d: LLM Fast-Path JSON Router
         onLog(AgentLog("Routing request...", AgentLog.LogType.THINKING))
         val routeRes = llmRouter.chat(
             listOf(
@@ -179,6 +170,11 @@ class TaskRouter(
             if (routed != null && routed.action != "execute_task") {
                 onLog(AgentLog("Fast-path (${routeRes.providerName}): ${routed.action}", AgentLog.LogType.INFO))
                 return runRoutedAction(routed, onLog, onConfirmRequired)
+            }
+            if (routed == null && !goal.contains("open ", ignoreCase = true) && !goal.contains("tap ", ignoreCase = true)) {
+                val plain = routeRes.text.trim().take(400)
+                onLog(AgentLog(plain, AgentLog.LogType.SUCCESS))
+                return plain
             }
         } else if (routeRes is LlmResult.Failure) {
             onLog(AgentLog("Router AI error: ${routeRes.summary()}", AgentLog.LogType.ERROR))
