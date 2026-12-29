@@ -80,6 +80,10 @@ object Prefs {
         get() = if (isInit()) prefs.getBoolean("termux_enabled", true) else true
         set(v) { if (isInit()) prefs.edit().putBoolean("termux_enabled", v).apply() }
 
+    var autoOverlay: Boolean
+        get() = if (isInit()) prefs.getBoolean("auto_overlay", true) else true
+        set(v) { if (isInit()) prefs.edit().putBoolean("auto_overlay", v).apply() }
+
     var shizukuEnabled: Boolean
         get() = if (isInit()) prefs.getBoolean("shizuku_enabled", true) else true
         set(v) { if (isInit()) prefs.edit().putBoolean("shizuku_enabled", v).apply() }

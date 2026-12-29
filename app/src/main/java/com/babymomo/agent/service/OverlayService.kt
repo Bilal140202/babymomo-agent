@@ -49,15 +49,17 @@ class OverlayService : Service() {
         const val NOTIF_ID = 1002
         const val ACTION_START = "com.babymomo.agent.overlay.START"
         const val ACTION_STOP = "com.babymomo.agent.overlay.STOP"
+        const val EXTRA_AUTO_SHOW = "auto_show"
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context) {
+        fun start(context: Context, autoShow: Boolean = false) {
             if (!Settings.canDrawOverlays(context)) return
             val intent = Intent(context, OverlayService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_AUTO_SHOW, autoShow)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -74,9 +76,12 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: LinearLayout
-    private lateinit var bubbleView: LinearLayout
+    private lateinit var bubbleView: android.widget.FrameLayout
+    private lateinit var mascotIcon: android.widget.ImageView
+    private lateinit var pillDrawer: LinearLayout
     private lateinit var bubbleStatusText: TextView
     private lateinit var bubbleStopBtn: TextView
+    private lateinit var bubbleCloseBtn: TextView
     private lateinit var panelView: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var promptInput: EditText
@@ -89,8 +94,12 @@ class OverlayService : Service() {
     private var voiceService: VoiceService? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeTaskJob: Job? = null
+    private var typewriterJob: Job? = null
+    private var autoDismissJob: Job? = null
     private var pendingConfirm: CompletableDeferred<Boolean>? = null
     private var isExpanded = false
+    private var isAutoShown = false
+    private var hasPlayedIntro = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,6 +127,13 @@ class OverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        val auto = intent?.getBooleanExtra(EXTRA_AUTO_SHOW, false) ?: false
+        if (!auto) {
+            isAutoShown = false
+            autoDismissJob?.cancel()
+        } else if (!hasPlayedIntro) {
+            isAutoShown = true
+        }
         return START_STICKY
     }
 
@@ -129,17 +145,40 @@ class OverlayService : Service() {
                 if (::statusText.isInitialized) {
                     statusText.text = "[${log.type.name}] ${log.message}"
                 }
-                if (::bubbleStatusText.isInitialized) {
+                if (::bubbleStatusText.isInitialized && hasPlayedIntro) {
                     val shortMsg = log.message.replace("\n", " ").take(28)
-                    bubbleStatusText.text = shortMsg
+                    typewriteStatus(shortMsg)
                     val isDoneOrErr = log.type == AgentLog.LogType.SUCCESS || log.type == AgentLog.LogType.ERROR
                     bubbleStopBtn.visibility = if (isDoneOrErr) View.GONE else View.VISIBLE
                 }
             }
         }
         serviceScope.launch {
+            BabymomoEngine.isRunning.collect { running ->
+                if (running) {
+                    autoDismissJob?.cancel()
+                    if (::bubbleStopBtn.isInitialized) bubbleStopBtn.visibility = View.VISIBLE
+                } else if (isAutoShown && !com.babymomo.agent.agent.MacroRecorder.isRecording.value && !isExpanded) {
+                    autoDismissJob?.cancel()
+                    autoDismissJob = serviceScope.launch {
+                        kotlinx.coroutines.delay(1800)
+                        if (!BabymomoEngine.isRunning.value && !com.babymomo.agent.agent.MacroRecorder.isRecording.value && !isExpanded) {
+                            if (::bubbleView.isInitialized) {
+                                bubbleView.animate().alpha(0f).setDuration(250).withEndAction {
+                                    stopSelf()
+                                }.start()
+                            } else {
+                                stopSelf()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        serviceScope.launch {
             com.babymomo.agent.agent.MacroRecorder.isRecording.collect { rec ->
                 if (::bubbleStatusText.isInitialized && rec) {
+                    autoDismissJob?.cancel()
                     val count = com.babymomo.agent.agent.MacroRecorder.steps.value.size
                     bubbleStatusText.text = "● Rec ($count steps)"
                     bubbleStopBtn.visibility = View.VISIBLE
@@ -153,6 +192,58 @@ class OverlayService : Service() {
                     bubbleStopBtn.visibility = View.VISIBLE
                 }
             }
+        }
+    }
+
+    private fun typewriteStatus(fullText: String) {
+        typewriterJob?.cancel()
+        typewriterJob = serviceScope.launch {
+            if (bubbleStatusText.text.toString() == fullText) return@launch
+            val sb = StringBuilder()
+            for (ch in fullText) {
+                sb.append(ch)
+                bubbleStatusText.text = sb.toString()
+                kotlinx.coroutines.delay(16)
+            }
+        }
+    }
+
+    private fun playMascotIntroAndReveal(initialStatus: String) {
+        hasPlayedIntro = false
+        pillDrawer.visibility = View.INVISIBLE
+        pillDrawer.alpha = 0f
+        pillDrawer.scaleX = 0.2f
+        pillDrawer.translationX = -dp(24).toFloat()
+
+        mascotIcon.scaleX = 0.4f
+        mascotIcon.scaleY = 0.4f
+        mascotIcon.rotation = 0f
+
+        serviceScope.launch {
+            // Phase 1: Mascot pops in, twitches, and blinks
+            mascotIcon.animate().scaleX(1.08f).scaleY(1.08f).setDuration(160).start()
+            kotlinx.coroutines.delay(170)
+            mascotIcon.animate().scaleX(1f).scaleY(1f).rotation(-10f).setDuration(80).start()
+            kotlinx.coroutines.delay(85)
+            mascotIcon.animate().rotation(10f).setDuration(80).start()
+            kotlinx.coroutines.delay(85)
+            mascotIcon.animate().rotation(0f).scaleY(0.16f).setDuration(75).start()
+            kotlinx.coroutines.delay(80)
+            mascotIcon.animate().scaleY(1f).setDuration(90).start()
+            kotlinx.coroutines.delay(110)
+
+            // Phase 2: Pill drawer slides out from behind the mascot & types status
+            pillDrawer.visibility = View.VISIBLE
+            pillDrawer.pivotX = 0f
+            pillDrawer.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .translationX(0f)
+                .setDuration(260)
+                .start()
+
+            hasPlayedIntro = true
+            typewriteStatus(initialStatus)
         }
     }
 
@@ -176,29 +267,36 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Collapsed floating Momo pill: [Mascot Icon] [Live Status] [Stop]
-        bubbleView = LinearLayout(this).apply {
+        // Collapsed floating Momo pill: [Mascot Icon (front)] + [Drawer sliding from behind]
+        bubbleView = android.widget.FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        pillDrawer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(10), dp(6))
+            setPadding(dp(28), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat()
+                cornerRadius = dp(24).toFloat()
                 setColor(Color.parseColor("#F3EDF7"))
                 setStroke(dp(2), Color.parseColor("#6750A4"))
             }
-            elevation = dp(8).toFloat()
-        }
-
-        val mascotIcon = android.widget.ImageView(this).apply {
-            setImageResource(com.babymomo.agent.R.mipmap.ic_launcher_round)
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            elevation = dp(4).toFloat()
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(44)
+            ).apply {
+                marginStart = dp(22)
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
 
         bubbleStatusText = TextView(this).apply {
-            text = "Babymomo Ready"
+            text = ""
             setTextColor(Color.parseColor("#1D1B20"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(8), 0, dp(6), 0)
+            setPadding(dp(4), 0, dp(6), 0)
             maxLines = 1
         }
 
@@ -212,7 +310,9 @@ class OverlayService : Service() {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#B3261E"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+                marginEnd = dp(4)
+            }
             setOnClickListener {
                 if (com.babymomo.agent.agent.MacroRecorder.isRecording.value) {
                     val saved = com.babymomo.agent.agent.MacroRecorder.stopAndSave(BabymomoEngine.skillMemory)
@@ -240,9 +340,36 @@ class OverlayService : Service() {
             }
         }
 
+        bubbleCloseBtn = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#49454F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            setOnClickListener {
+                autoDismissJob?.cancel()
+                stopSelf()
+            }
+        }
+
+        pillDrawer.addView(bubbleStatusText)
+        pillDrawer.addView(bubbleStopBtn)
+        pillDrawer.addView(bubbleCloseBtn)
+
+        mascotIcon = android.widget.ImageView(this).apply {
+            setImageResource(com.babymomo.agent.R.mipmap.ic_launcher_round)
+            elevation = dp(10).toFloat()
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(48), dp(48)).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            }
+        }
+
+        bubbleView.addView(pillDrawer)
         bubbleView.addView(mascotIcon)
-        bubbleView.addView(bubbleStatusText)
-        bubbleView.addView(bubbleStopBtn)
+
+        val initialText = BabymomoEngine.logs.value.lastOrNull()?.message?.replace("\n", " ")?.take(28)
+            ?: "Babymomo Ready"
+        playMascotIntroAndReveal(initialText)
 
         var initialX = 0
         var initialY = 0

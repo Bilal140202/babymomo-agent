@@ -275,8 +275,8 @@ class MainActivity : AppCompatActivity() {
 
         BabymomoEngine.setRunning(true)
         setRunningState(true)
-        if (Settings.canDrawOverlays(this) && !OverlayService.isRunning) {
-            OverlayService.start(this)
+        if (Prefs.autoOverlay && Settings.canDrawOverlays(this)) {
+            OverlayService.start(this, autoShow = true)
         }
         com.babymomo.agent.service.AgentForegroundService.updateStatus(
             context = this,

@@ -44,6 +44,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchShizuku.isChecked = Prefs.shizukuEnabled
         binding.switchTermux.isChecked = Prefs.termuxEnabled
         binding.switchPreferLocal.isChecked = Prefs.preferOfflineLocal
+        binding.switchAutoOverlay.isChecked = Prefs.autoOverlay
         binding.etMaxSteps.setText(Prefs.maxSteps.toString())
 
         binding.etTelegramToken.setText(Prefs.telegramToken)
@@ -67,6 +68,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.shizukuEnabled = binding.switchShizuku.isChecked
         Prefs.termuxEnabled = binding.switchTermux.isChecked
         Prefs.preferOfflineLocal = binding.switchPreferLocal.isChecked
+        Prefs.autoOverlay = binding.switchAutoOverlay.isChecked
 
         val steps = binding.etMaxSteps.text?.toString()?.toIntOrNull() ?: 20
         Prefs.maxSteps = steps.coerceIn(5, 50)
