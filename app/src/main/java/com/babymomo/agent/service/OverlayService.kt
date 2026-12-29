@@ -77,7 +77,7 @@ class OverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: LinearLayout
     private lateinit var bubbleView: android.widget.FrameLayout
-    private lateinit var mascotIcon: android.widget.ImageView
+    private lateinit var mascotIcon: com.babymomo.agent.ui.MascotFaceView
     private lateinit var pillDrawer: LinearLayout
     private lateinit var bubbleStatusText: TextView
     private lateinit var bubbleStopBtn: TextView
@@ -214,21 +214,22 @@ class OverlayService : Service() {
         mascotIcon.rotation = 0f
 
         serviceScope.launch {
-            // Phase 1 (Slow & expressive): Mascot pops in, tilts/twitches, and blinks
-            mascotIcon.animate().scaleX(1.1f).scaleY(1.1f).setDuration(240).start()
+            // Phase 1 (Slow & expressive): Mascot pops in, tilts/glances, and blinks real eyes
+            mascotIcon.animate().scaleX(1.08f).scaleY(1.08f).setDuration(240).start()
             kotlinx.coroutines.delay(250)
-            mascotIcon.animate().scaleX(1f).scaleY(1f).rotation(-12f).setDuration(180).start()
-            kotlinx.coroutines.delay(190)
-            mascotIcon.animate().rotation(12f).setDuration(180).start()
-            kotlinx.coroutines.delay(190)
+            mascotIcon.animateLook(-0.8f, 0f, 180L)
+            mascotIcon.animate().scaleX(1f).scaleY(1f).rotation(-10f).setDuration(180).start()
+            kotlinx.coroutines.delay(210)
+            mascotIcon.animateLook(0.8f, 0f, 180L)
+            mascotIcon.animate().rotation(10f).setDuration(180).start()
+            kotlinx.coroutines.delay(210)
+            mascotIcon.animateLook(0f, 0f, 150L)
             mascotIcon.animate().rotation(0f).setDuration(150).start()
-            kotlinx.coroutines.delay(170)
+            kotlinx.coroutines.delay(180)
 
-            // Slow, visible blink
-            mascotIcon.animate().scaleY(0.12f).setDuration(130).start()
-            kotlinx.coroutines.delay(150)
-            mascotIcon.animate().scaleY(1f).setDuration(160).start()
-            kotlinx.coroutines.delay(220)
+            // Real human-like blink with eyes only
+            mascotIcon.blinkOnce(340L)
+            kotlinx.coroutines.delay(380)
 
             // Phase 2: Pill drawer slowly slides out from behind the mascot & types status
             pillDrawer.visibility = View.VISIBLE
@@ -251,17 +252,13 @@ class OverlayService : Service() {
         serviceScope.launch {
             var tick = 0
             while (isRunning) {
-                val waitMs = if (tick % 3 == 2) 4200L else 3100L
+                val waitMs = if (tick % 3 == 2) 4200L else 3000L
                 kotlinx.coroutines.delay(waitMs)
                 if (!::mascotIcon.isInitialized || !hasPlayedIntro) continue
-                mascotIcon.animate().scaleY(0.12f).setDuration(110).start()
-                kotlinx.coroutines.delay(125)
-                mascotIcon.animate().scaleY(1f).setDuration(140).start()
+                mascotIcon.blinkOnce(260L)
                 if (tick % 4 == 3) {
-                    kotlinx.coroutines.delay(180)
-                    mascotIcon.animate().scaleY(0.12f).setDuration(100).start()
-                    kotlinx.coroutines.delay(115)
-                    mascotIcon.animate().scaleY(1f).setDuration(130).start()
+                    kotlinx.coroutines.delay(320)
+                    mascotIcon.blinkOnce(220L)
                 }
                 tick++
             }
@@ -275,15 +272,17 @@ class OverlayService : Service() {
             if (::bubbleStatusText.isInitialized && ::pillDrawer.isInitialized && ::mascotIcon.isInitialized) {
                 bubbleStopBtn.visibility = View.GONE
                 bubbleCloseBtn.visibility = View.GONE
-                // 1. Type "Bye! 👋"
-                val bye = "Bye! 👋"
+
+                // 1. Type "Bye!" and do a cute one-eye flirting wink
+                val bye = "Bye! 😉"
                 val sb = StringBuilder()
                 for (ch in bye) {
                     sb.append(ch)
                     bubbleStatusText.text = sb.toString()
                     kotlinx.coroutines.delay(45)
                 }
-                kotlinx.coroutines.delay(380)
+                mascotIcon.winkOnce(520L)
+                kotlinx.coroutines.delay(560)
 
                 // 2. Slowly slide writing area back inside behind the mascot
                 pillDrawer.pivotX = 0f
@@ -291,26 +290,26 @@ class OverlayService : Service() {
                     .alpha(0f)
                     .scaleX(0.15f)
                     .translationX(-dp(24).toFloat())
-                    .setDuration(380)
+                    .setDuration(420)
                     .start()
-                kotlinx.coroutines.delay(400)
+                kotlinx.coroutines.delay(440)
 
-                // 3. Mascot jumps up slightly and fades out
+                // 3. Mascot pops up slightly and slowly fades out
                 mascotIcon.animate()
-                    .translationY(-dp(20).toFloat())
+                    .translationY(-dp(18).toFloat())
                     .scaleX(1.12f)
                     .scaleY(1.12f)
-                    .setDuration(180)
+                    .setDuration(220)
                     .start()
-                kotlinx.coroutines.delay(190)
+                kotlinx.coroutines.delay(230)
                 mascotIcon.animate()
                     .translationY(dp(6).toFloat())
-                    .scaleX(0.5f)
-                    .scaleY(0.5f)
+                    .scaleX(0.55f)
+                    .scaleY(0.55f)
                     .alpha(0f)
-                    .setDuration(240)
+                    .setDuration(360)
                     .start()
-                kotlinx.coroutines.delay(250)
+                kotlinx.coroutines.delay(370)
             }
             stopSelf()
         }
@@ -424,10 +423,9 @@ class OverlayService : Service() {
         pillDrawer.addView(bubbleStopBtn)
         pillDrawer.addView(bubbleCloseBtn)
 
-        mascotIcon = android.widget.ImageView(this).apply {
-            setImageResource(com.babymomo.agent.R.mipmap.ic_launcher_round)
+        mascotIcon = com.babymomo.agent.ui.MascotFaceView(this).apply {
             elevation = dp(10).toFloat()
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(48), dp(48)).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(50), dp(50)).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
             }
         }
