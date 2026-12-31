@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.babymomo.agent.BabymomoEngine
+import com.babymomo.agent.UpdateChecker
 import com.babymomo.agent.R
 import com.babymomo.agent.automation.AutomationScheduler
 import com.babymomo.agent.data.AgentLog
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        UpdateChecker.check(this)
 
         applyScreenInsets(binding.root, includeIme = true) { imeVisible ->
             if (imeVisible && ::logAdapter.isInitialized) {
